@@ -23,8 +23,8 @@ win:
       arch: [x64, arm64]
     - target: portable
       arch: [x64, arm64]
-  artifactName: Aether-Browser-${version}-${os}-${arch}-${target}.${ext}
 nsis:
+  artifactName: Aether-Browser-${version}-setup.${ext}
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
