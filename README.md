@@ -14,10 +14,10 @@ Version 0.1.0, early development. What has been verified, and how:
 
 | Area | Linux container | Windows / macOS |
 | --- | --- | --- |
-| Typecheck, ESLint, 87 unit tests | Passing | Run in CI |
-| 11 end-to-end tests in a real Electron window (Playwright + Xvfb) | Passing | Not run yet |
+| Typecheck, ESLint, 87 unit tests | Passing (locally and in GitHub Actions) | Same code; CI runs them on Linux |
+| 11 end-to-end tests in a real Electron window (Playwright + Xvfb) | Passing (locally and in GitHub Actions) | Not run yet |
 | Packaged app starts (`electron-builder --dir`) | Yes | Not run yet |
-| NSIS / portable EXE (x64, ARM64), DMG (x64, ARM64, Universal) | Config only | Built by the CI workflow, not tried by hand yet |
+| NSIS / portable EXE (x64, ARM64), DMG (x64, ARM64, Universal) | — | Built successfully in GitHub Actions (unsigned; macOS ad-hoc signed); not opened on a real machine yet |
 | Mica / Acrylic, Snap Layouts, macOS vibrancy and traffic lights | Written against Electron's documented APIs | Not checked on real machines yet |
 | Code signing, notarisation, update feed | Not configured on purpose | Needs certificates and a feed from the maintainers |
 
