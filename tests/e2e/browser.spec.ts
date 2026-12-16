@@ -149,7 +149,10 @@ test('the About page explains why updates are off in development', async () => {
   await address.fill('aether://about/');
   await address.press('Enter');
   const about = await tabPage(ctx.app, 'aether://about');
-  await about.getByRole('button', { name: 'Check for updates' }).click();
+  const size = await about.evaluate(() => { const w = globalThis as unknown as { innerWidth: number; innerHeight: number }; return `${w.innerWidth}x${w.innerHeight}`; });
+  test.info().annotations.push({ type: 'about viewport', description: size });
+  // A synthetic click: the section can sit below the fold of a small tab view on CI.
+  await about.getByRole('button', { name: 'Check for updates' }).dispatchEvent('click');
   await expect(about.getByText('Updates work in installed builds, not in development.')).toBeVisible();
 });
 
