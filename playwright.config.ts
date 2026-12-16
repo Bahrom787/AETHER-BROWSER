@@ -5,6 +5,8 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: './tests/e2e',
   timeout: 60_000,
+  // CI runners start Electron more slowly than a desktop does.
+  expect: { timeout: 15_000 },
   workers: 1,
   reporter: [['list']],
 });

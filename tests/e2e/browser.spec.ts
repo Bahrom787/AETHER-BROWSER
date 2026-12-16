@@ -136,6 +136,11 @@ test('immersive mode hides the interface and the exit command brings it back', a
   await call('command:run', 'fullscreen.exit');
   await expect.poll(mode).toBe('standard');
   await expect(ctx.ui.getByRole('textbox', { name: /address/i })).toBeVisible();
+  // The site's remembered mode must not bring immersive back on its next navigation.
+  await call('command:run', 'nav.reload');
+  await ctx.ui.waitForTimeout(1500);
+  expect(await mode()).toBe('standard');
+  await expect(ctx.ui.getByRole('textbox', { name: /address/i })).toBeVisible();
 });
 
 test('the About page explains why updates are off in development', async () => {

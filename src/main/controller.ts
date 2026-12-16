@@ -127,7 +127,7 @@ export class AetherController {
     this.updates = new UpdateManager((status) => this.broadcaster.toAll('update', status));
     this.sessions = new SessionManager(this.settings, this.permissions, this.downloads);
     this.tabs = new TabManager(this.model, this.sessions, this.history, this.settings);
-    this.fullscreen = new FullscreenManager(this.settings, this.broadcaster);
+    this.fullscreen = new FullscreenManager(this.settings, this.broadcaster, () => this.model.activeTab()?.url ?? null);
     this.performance = new PerformanceManager(this.tabs, this.downloads, this.settings);
     this.extensions = new ExtensionManager(this.sessions, this.settings);
     this.ai = new AiManager(this.db, this.settings, this.broadcaster);

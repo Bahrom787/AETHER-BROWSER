@@ -24,6 +24,8 @@ export class FullscreenManager {
   constructor(
     private readonly settings: SettingsManager,
     private readonly broadcaster: Broadcaster,
+    /** URL of the active tab, so leaving a hiding mode also updates that site's remembered mode. */
+    private readonly activeUrl: () => string | null = () => null,
   ) {
     settings.on('change', (next, prev) => {
       if (next.fullscreen !== prev.fullscreen) this.updateWatcher();
@@ -96,6 +98,9 @@ export class FullscreenManager {
     if (win.isFullScreen()) win.setFullScreen(false);
     this.modeBeforeFullscreen = null;
     if (this.mode !== 'standard') this.setMode('standard');
+    // Otherwise the site's remembered mode would hide the interface again on its next navigation.
+    const url = this.activeUrl();
+    if (url) this.rememberForSite(url);
     this.setRevealed(false);
   }
 
