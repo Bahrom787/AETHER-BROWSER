@@ -56,7 +56,9 @@ jobs:
             args: --win --x64 --arm64
           - name: macos
             os: macos-latest
-            args: --mac
+            # Ad-hoc signature ("-"): no certificate, but Apple Silicon Macs need a
+            # valid signature to open the app at all. Gatekeeper still warns.
+            args: --mac -c.mac.identity=-
     runs-on: ${{ matrix.os }}
     env:
       # No signing in CI builds: these are test builds, not releases.
