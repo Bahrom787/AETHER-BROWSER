@@ -31,11 +31,25 @@ developer tools, tests or convenience.
   - UI channels only from the main frame of the UI window;
   - internal channels only from a top-level `aether://` page in a tab, and only from pages
     that need them (the error page and JSON viewer get none);
+  - the extensions panel (`aether://extpanel`) only from its own view, never from a tab, with
+    a short list of channels: read state and settings, list and load extensions, and open or
+    close an extension page inside the panel;
   - everything else is refused.
 - Arguments are validated (`str`, `num`, `oneOf`, `strArray`, zod schemas for settings and
   imported themes; imports are capped at 512 KB).
 - Production builds add a strict Content Security Policy to the UI; internal pages get theirs
   from the protocol handler.
+
+## Extension pages
+
+- An extension's popup or options page opens in its own sandboxed `WebContentsView` with
+  context isolation, no Node.js and no Aether preload, so it gets only the `chrome.*` APIs
+  Electron gives extensions. It cannot navigate away from its own `chrome-extension://`
+  origin; web links open as normal tabs.
+- Only paths inside the extension folder are opened (`main/extension-manifest.ts`).
+- The panel never moves focus on its own and never changes what pages see about focus or
+  visibility (`blur`, `visibilitychange`, `document.hasFocus`). A page sees an ordinary blur
+  only when the user clicks into the panel, as with any other window.
 
 ## AI assistant
 

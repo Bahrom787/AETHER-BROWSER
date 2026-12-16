@@ -11,12 +11,14 @@ import type {
   BrowserSnapshot,
   DownloadInfo,
   ExtensionInfo,
+  ExtensionPage,
   HistoryEntry,
   PageInfo,
   PermissionDecision,
   PermissionPrompt,
   PermissionRecord,
   ProcessMetric,
+  Rect,
   SplitMode,
   SplitLayout,
   SuggestionItem,
@@ -190,6 +192,15 @@ export interface InvokeMap {
   'ext:list': () => ExtensionInfo[];
   'ext:load': () => ExtensionInfo | null;
   'ext:remove': (id: string) => void;
+  /** Shows an extension's popup or options page inside the extensions panel. */
+  'ext:openPage': (id: string, page: ExtensionPage) => void;
+  /** Where the panel's page area is, in UI pixels; null hides the page (panel closed or covered). */
+  'ext:pageBounds': (bounds: Rect | null) => void;
+  'ext:closePage': () => void;
+  /** Places the floating extensions panel over the page (UI pixels), or hides it with null. */
+  'ext:panel': (bounds: Rect | null) => void;
+  /** Asked by the panel itself (close button, Esc). */
+  'ext:closePanel': () => void;
 
   'media:pickWallpaper': () => { id: string; type: 'image' | 'video' } | null;
   'app:info': () => { name: string; version: string; electron: string; chrome: string; node: string; platform: string; arch: string; userData: string };
@@ -217,6 +228,10 @@ export interface EventMap {
   notice: AppNotice;
   'devmode:color': { tabId: TabId };
   update: UpdateStatus;
+  /** The extensions panel closed itself. */
+  'ext:panelClosed': true;
+  /** Sent to the extensions panel when the extension page inside it closed. */
+  'ext:pageClosed': true;
 }
 
 export type EventChannel = keyof EventMap;
@@ -326,14 +341,29 @@ export const UI_CHANNELS: readonly InvokeChannel[] = [
   'ext:list',
   'ext:load',
   'ext:remove',
+  'ext:panel',
   'media:pickWallpaper',
   'app:info',
+];
+
+/** Channels of the floating extensions panel (aether://extpanel in its own view). */
+export const PANEL_CHANNELS: readonly InvokeChannel[] = [
+  'state:get',
+  'settings:get',
+  'settings:systemDark',
+  'ext:list',
+  'ext:load',
+  'ext:openPage',
+  'ext:pageBounds',
+  'ext:closePage',
+  'ext:closePanel',
 ];
 
 /**
  * Channels available to internal aether:// pages (new tab, settings, history...).
  * They cannot control windows or views and cannot read page contents of other tabs.
  */
+
 export const INTERNAL_CHANNELS: readonly InvokeChannel[] = [
   'state:get',
   'settings:get',
@@ -408,9 +438,13 @@ export const UI_EVENTS: readonly EventChannel[] = [
   'system:theme',
   'notice',
   'devmode:color',
+  'ext:panelClosed',
 ];
 
 export const INTERNAL_EVENTS: readonly EventChannel[] = ['state', 'settings', 'downloads', 'system:theme', 'update'];
+
+/** Events the extensions panel listens to. */
+export const PANEL_EVENTS: readonly EventChannel[] = [...INTERNAL_EVENTS, 'ext:pageClosed'];
 
 export interface AetherBridge {
   invoke<C extends InvokeChannel>(channel: C, ...args: Parameters<InvokeMap[C]>): Promise<Awaited<ReturnType<InvokeMap[C]>>>;

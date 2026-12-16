@@ -4,10 +4,11 @@
  * compatibility: extensions that rely on unsupported APIs will not work. The list of folders is
  * kept in settings and loaded into every profile session on start.
  */
-import { type BrowserWindow, dialog, type Session } from 'electron';
-import { existsSync } from 'node:fs';
+import { type BrowserWindow, dialog, nativeImage, type Session } from 'electron';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ExtensionInfo } from '@shared/types';
+import { localize, safeExtensionPath, summarizeManifest } from '../extension-manifest';
 import type { SessionManager } from './session-manager';
 import type { SettingsManager } from './settings-manager';
 
@@ -29,14 +30,29 @@ export class ExtensionManager {
   private async loadPath(ses: Session, path: string): Promise<ExtensionInfo> {
     if (!existsSync(join(path, 'manifest.json'))) throw new Error('This folder has no manifest.json.');
     const ext = await ses.extensions.loadExtension(path, { allowFileAccess: false });
-    const manifest = ext.manifest as { manifest_version?: number };
-    const info: ExtensionInfo = { id: ext.id, name: ext.name, version: ext.version, path: ext.path, manifestVersion: manifest.manifest_version ?? 0 };
+    const messages = readMessages(ext.path, (ext.manifest as { default_locale?: string }).default_locale);
+    const summary = summarizeManifest(ext.manifest, messages);
+    const info: ExtensionInfo = {
+      id: ext.id,
+      name: localize(ext.name, messages) || ext.id,
+      version: ext.version,
+      path: ext.path,
+      manifestVersion: summary.manifestVersion,
+      description: summary.description,
+      popup: summary.popup,
+      options: summary.options,
+      icon: iconDataUrl(ext.path, summary.icon),
+    };
     this.loaded.set(ext.id, info);
     return info;
   }
 
   list(): ExtensionInfo[] {
     return [...this.loaded.values()];
+  }
+
+  get(id: string): ExtensionInfo | null {
+    return this.loaded.get(id) ?? null;
   }
 
   async pickAndLoad(window: BrowserWindow | null): Promise<ExtensionInfo | null> {
@@ -61,4 +77,20 @@ export class ExtensionManager {
       this.settings.update({ extensions: { paths: this.settings.get().extensions.paths.filter((p) => p !== info.path) } });
     }
   }
+}
+
+function readMessages(root: string, locale: string | undefined): Record<string, { message?: string }> | null {
+  const folder = safeExtensionPath(locale);
+  if (!folder) return null;
+  try {
+    return JSON.parse(readFileSync(join(root, '_locales', folder, 'messages.json'), 'utf8')) as Record<string, { message?: string }>;
+  } catch {
+    return null;
+  }
+}
+
+function iconDataUrl(root: string, icon: string | null): string | null {
+  if (!icon) return null;
+  const image = nativeImage.createFromPath(join(root, icon));
+  return image.isEmpty() ? null : image.resize({ width: 32, height: 32, quality: 'best' }).toDataURL();
 }

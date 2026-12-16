@@ -7,7 +7,7 @@ import { app, net, protocol, type Session } from 'electron';
 import { existsSync } from 'node:fs';
 import { extname, join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { INTERNAL_PAGES } from '@shared/url';
+import { SERVED_PAGES } from '@shared/url';
 import { DEV_SERVER_URL, RENDERER_DIR } from './paths';
 
 export const SCHEME = 'aether';
@@ -95,7 +95,7 @@ async function handle(request: Request): Promise<Response> {
     return file ? serveFile(file) : new Response('Forbidden', { status: 403 });
   }
 
-  if (!(INTERNAL_PAGES as readonly string[]).includes(host)) {
+  if (!SERVED_PAGES.includes(host)) {
     return new Response('Not found', { status: 404 });
   }
 

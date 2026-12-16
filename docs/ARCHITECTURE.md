@@ -23,6 +23,12 @@ src/
 - Split view sends several rectangles at once. Panels and dialogs that must sit above the page
   (palette, menus) ask the main process for a screenshot of the visible tabs, show it, and hide
   the real views until they close, because native views always draw above HTML.
+- The extensions panel is the exception: it stays live over the page. It is a native view of
+  its own (`aether://extpanel`, `main/managers/extension-panel.ts`). The UI places an invisible
+  anchor in the page area and sends its rectangle with `ext:panel`; the main process puts the
+  panel there and raises it above the tabs after each layout. An extension's popup or options
+  page is a second native view inside the panel, placed with `ext:pageBounds`. Electron does
+  not show extension action popups by itself, so this is where they appear.
 - `BrowserModel` (`main/model.ts`) is the single source of truth for tabs, groups, workspaces,
   profiles and splits. Every change produces a `BrowserSnapshot` that is broadcast to the UI
   and the internal pages, and persisted for session restore.

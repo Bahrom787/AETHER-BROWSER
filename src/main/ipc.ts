@@ -3,13 +3,15 @@
  *  - the browser UI may call UI channels, only from its own main frame;
  *  - internal aether:// pages may call a smaller set, only from a top-level aether:// frame
  *    loaded in a tab (never from a website, never from a sub-frame);
+ *  - the floating extensions panel may call its own small set, only from aether://extpanel
+ *    loaded in the panel's view;
  *  - anything else is rejected.
  */
 import { ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
-import { INTERNAL_CHANNELS, UI_CHANNELS, type InvokeChannel, type InvokeMap } from '@shared/ipc';
-import { INTERNAL_PAGES } from '@shared/url';
+import { INTERNAL_CHANNELS, PANEL_CHANNELS, UI_CHANNELS, type InvokeChannel, type InvokeMap } from '@shared/ipc';
+import { INTERNAL_PAGES, PANEL_PAGE } from '@shared/url';
 
-export type SenderKind = 'ui' | 'internal';
+export type SenderKind = 'ui' | 'internal' | 'panel';
 
 export interface SenderInfo {
   kind: SenderKind;
@@ -31,10 +33,11 @@ export function classifySender(
   isMainFrame: boolean,
   isUi: boolean,
   isTab: boolean,
+  isPanel = false,
 ): { kind: SenderKind; page: string | null } | null {
   if (!isMainFrame) return null;
   if (isUi) return { kind: 'ui', page: null };
-  if (!isTab) return null;
+  if (!isTab && !isPanel) return null;
   let url: URL;
   try {
     url = new URL(frameUrl);
@@ -42,25 +45,29 @@ export function classifySender(
     return null;
   }
   if (url.protocol !== 'aether:') return null;
+  if (isPanel) return url.hostname === PANEL_PAGE ? { kind: 'panel', page: PANEL_PAGE } : null;
   if (!(INTERNAL_PAGES as readonly string[]).includes(url.hostname) || PAGES_WITHOUT_BRIDGE.has(url.hostname)) return null;
   return { kind: 'internal', page: url.hostname };
 }
 
 export function isChannelAllowed(kind: SenderKind, channel: InvokeChannel): boolean {
-  return kind === 'ui' ? UI_CHANNELS.includes(channel) : INTERNAL_CHANNELS.includes(channel);
+  if (kind === 'ui') return UI_CHANNELS.includes(channel);
+  if (kind === 'panel') return PANEL_CHANNELS.includes(channel);
+  return INTERNAL_CHANNELS.includes(channel);
 }
 
 export class IpcRouter {
   constructor(
     private readonly isUi: (contents: WebContents) => boolean,
     private readonly isTab: (contents: WebContents) => boolean,
+    private readonly isPanel: (contents: WebContents) => boolean = () => false,
   ) {}
 
   private check(event: IpcMainInvokeEvent, channel: InvokeChannel): SenderInfo {
     const frame = event.senderFrame;
     if (!frame) throw new Error('Sender frame is gone');
     const isMainFrame = frame === event.sender.mainFrame;
-    const result = classifySender(frame.url, isMainFrame, this.isUi(event.sender), this.isTab(event.sender));
+    const result = classifySender(frame.url, isMainFrame, this.isUi(event.sender), this.isTab(event.sender), this.isPanel(event.sender));
     if (!result || !isChannelAllowed(result.kind, channel)) {
       throw new Error(`Blocked IPC call "${channel}"`);
     }

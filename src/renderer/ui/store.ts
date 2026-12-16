@@ -16,6 +16,8 @@ interface UiState {
   addressFocus: number;
   sidebarCollapsed: boolean;
   maximizedPane: string | null;
+  /** The floating extensions panel (a native view drawn over the page). */
+  extensionsOpen: boolean;
   /** Number of open surfaces that need to draw over the page area. */
   overlays: number;
   overlayImage: string | null;
@@ -37,6 +39,7 @@ export const useUi = create<UiState>((set, get) => ({
   addressFocus: 0,
   sidebarCollapsed: false,
   maximizedPane: null,
+  extensionsOpen: false,
   overlays: 0,
   overlayImage: null,
   prompts: [],
@@ -85,6 +88,7 @@ export function startUiSync(): void {
   on('permission:resolved', (id) => useUi.getState().set({ prompts: useUi.getState().prompts.filter((p) => p.id !== id) }));
   on('downloads', (downloads) => useUi.getState().set({ downloads }));
   void call('downloads:list').then((downloads) => useUi.getState().set({ downloads }));
+  on('ext:panelClosed', () => useUi.getState().set({ extensionsOpen: false }));
   on('notice', (notice) => useUi.getState().notify(notice.kind, notice.message));
   on('download:started', (d) => useUi.getState().notify('info', `Downloading ${d.filename}`));
   on('context:action', (action) => useUi.getState().set({ sidePanel: 'ai', pendingAiText: { kind: action.kind, text: action.text } }));

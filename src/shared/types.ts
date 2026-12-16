@@ -232,7 +232,17 @@ export interface ExtensionInfo {
   version: string;
   path: string;
   manifestVersion: number;
+  description: string;
+  /** Page the extension shows from its toolbar button (action / browser_action popup). */
+  popup: string | null;
+  /** The extension's options page. */
+  options: string | null;
+  /** Icon as a data: URL, or null when the manifest has none we can read. */
+  icon: string | null;
 }
+
+/** Which page of an extension the extensions panel shows. */
+export type ExtensionPage = 'popup' | 'options';
 
 export interface AppNotice {
   id: string;

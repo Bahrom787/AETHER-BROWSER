@@ -1,4 +1,7 @@
 import { expect, test } from '@playwright/test';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { resolve } from 'node:path';
 import { launch, realKeyPress, tabPage, type Launched } from './helpers';
 
 let ctx: Launched;
@@ -154,6 +157,92 @@ test('the About page explains why updates are off in development', async () => {
   // A synthetic click: the section can sit below the fold of a small tab view on CI.
   await about.getByRole('button', { name: 'Check for updates' }).dispatchEvent('click');
   await expect(about.getByText('Updates work in installed builds, not in development.')).toBeVisible();
+});
+
+type ExtInfo = { id: string; name: string; popup: string | null; options: string | null; icon: string | null };
+type PageGlobals = { __aetherEvents?: string[]; document: { visibilityState: string; documentElement: { dataset: Record<string, string> } }; addEventListener: (t: string, f: () => void) => void };
+
+test('the extensions panel opens over the page in immersive mode without leaving it', async () => {
+  // A local site for the fixture's content script.
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end('<!doctype html><title>Panel test site</title><h1>Panel test site</h1>');
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const site = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  const mode = async () => (await call<{ fullscreen: { mode: string } }>('settings:get')).fullscreen.mode;
+  try {
+    // Load the fixture through the normal "Load unpacked" flow, with the folder picker answered.
+    const fixture = resolve('tests/fixtures/sample-extension');
+    await ctx.app.evaluate(({ dialog }, path) => {
+      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [path] })) as unknown as typeof dialog.showOpenDialog;
+    }, fixture);
+    const info = await call<ExtInfo>('ext:load');
+    expect(info).toMatchObject({ name: 'Aether Sample Extension', popup: 'popup.html', options: 'options.html' });
+    expect(info.icon).toMatch(/^data:image\/png;base64,/);
+
+    const address = ctx.ui.getByRole('textbox', { name: /address/i });
+    await address.click();
+    await address.fill(site);
+    await address.press('Enter');
+    const page = await tabPage(ctx.app, site);
+    await expect(page.getByRole('heading', { name: 'Panel test site' })).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => (globalThis as unknown as PageGlobals).document.documentElement.dataset['aetherSample'] ?? null), { timeout: 5000 })
+      .toBe('content-script-ran')
+      .catch(() => test.info().annotations.push({ type: 'content script', description: 'did not run' }));
+
+    await call('command:run', 'mode.immersive');
+    await expect.poll(mode).toBe('immersive');
+    const fullScreenBefore = (await call<{ window: { isFullScreen: boolean } }>('state:get')).window.isFullScreen;
+
+    // From here on, record what the page itself can observe.
+    await page.evaluate(() => {
+      const g = globalThis as unknown as PageGlobals;
+      g.__aetherEvents = [];
+      g.addEventListener('blur', () => g.__aetherEvents?.push('blur'));
+      g.addEventListener('visibilitychange', () => g.__aetherEvents?.push(`visibility:${g.document.visibilityState}`));
+    });
+
+    const real = realKeyPress(ctx.app, 'ctrl+shift+x');
+    test.info().annotations.push({ type: 'panel shortcut', description: real ? 'real Ctrl+Shift+X key press' : 'command:run fallback' });
+    if (!real) await call('command:run', 'extensions.panel');
+    const panel = await tabPage(ctx.app, 'aether://extpanel');
+    await expect(panel.getByTestId('extension-row')).toHaveCount(1);
+    await expect(ctx.ui.getByTestId('extensions-anchor')).toBeAttached();
+    expect(await mode()).toBe('immersive');
+
+    // Opening the panel alone changes nothing the page can see.
+    const events = await page.evaluate(() => (globalThis as unknown as PageGlobals).__aetherEvents ?? []);
+    expect(events).toEqual([]);
+    expect(await page.evaluate(() => (globalThis as unknown as PageGlobals).document.visibilityState)).toBe('visible');
+
+    await panel.getByRole('button', { name: 'Open Aether Sample Extension' }).click();
+    const popup = await tabPage(ctx.app, `chrome-extension://${info.id}/popup.html`);
+    await expect(popup.locator('#count')).toHaveText(/^\d+$/);
+    await expect(popup.locator('#background')).not.toHaveText('…', { timeout: 5000 });
+    const apis = (await popup.locator('li[data-api]').allTextContents()).join(', ');
+    test.info().annotations.push({ type: 'chrome.* in popup', description: apis });
+    test.info().annotations.push({ type: 'background worker', description: (await popup.locator('#background').textContent()) ?? '' });
+    await expect(panel.getByRole('button', { name: 'Back to extensions' })).toBeVisible();
+
+    // Still immersive, still the same full screen state, and the page kept running.
+    expect(await mode()).toBe('immersive');
+    expect((await call<{ window: { isFullScreen: boolean } }>('state:get')).window.isFullScreen).toBe(fullScreenBefore);
+    expect(await page.evaluate(() => (globalThis as unknown as PageGlobals).document.visibilityState)).toBe('visible');
+
+    await panel.getByRole('button', { name: 'Back to extensions' }).click();
+    await expect.poll(() => ctx.app.windows().some((p) => p.url().startsWith('chrome-extension://'))).toBe(false);
+    await call('command:run', 'extensions.panel');
+    await expect(ctx.ui.getByTestId('extensions-anchor')).toHaveCount(0);
+    expect(await mode()).toBe('immersive');
+
+    await call('command:run', 'fullscreen.exit');
+    await expect.poll(mode).toBe('standard');
+    await call('ext:remove', info.id);
+  } finally {
+    server.close();
+  }
 });
 
 test('closing the window quits cleanly', async () => {

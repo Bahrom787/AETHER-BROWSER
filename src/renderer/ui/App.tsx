@@ -23,6 +23,7 @@ import { CommandPalette } from './components/CommandPalette';
 import { ContentArea, SplitBar } from './components/ContentArea';
 import { DevPanel } from './components/DevPanel';
 import { DownloadsPanel } from './components/DownloadsPanel';
+import { ExtensionsAnchor } from './components/ExtensionsAnchor';
 import { Omnibox } from './components/Omnibox';
 import { Sidebar, WorkspaceSwitcher } from './components/Sidebar';
 import { TabList } from './components/Tabs';
@@ -84,6 +85,9 @@ function useCommands() {
           break;
         case 'split.toggle':
           void toggleSplit(core.snapshot);
+          break;
+        case 'extensions.panel':
+          ui.set({ extensionsOpen: !ui.extensionsOpen, paletteOpen: false });
           break;
         case 'fullscreen.exit':
           // Sent by the main process when the user asked to get the interface back.
@@ -331,6 +335,7 @@ export function App() {
             ) : null}
             <div className="relative flex flex-1 min-h-0">
               <ContentArea fullBleed={fullBleed} />
+              <ExtensionsAnchor hidden={htmlFullscreen} />
               <div className="absolute bottom-2 left-1/2 -translate-x-1/2 pointer-events-none">
                 <Notices />
               </div>

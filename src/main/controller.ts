@@ -15,7 +15,7 @@ import { NEW_TAB_URL, buildSearchUrl, isAllowedTabUrl, normalizeInput } from '@s
 import { fuzzyMatch } from '@shared/fuzzy';
 import { AppDatabase } from './db/database';
 import { Broadcaster } from './broadcaster';
-import { BrowserModel, type PersistedState } from './model';
+import { BrowserModel, DEFAULT_PROFILE, type PersistedState } from './model';
 import { HistoryManager } from './managers/history-manager';
 import { BookmarkManager } from './managers/bookmark-manager';
 import { PermissionStore } from './managers/permission-store';
@@ -28,6 +28,7 @@ import { FullscreenManager } from './managers/fullscreen-manager';
 import { PerformanceManager } from './managers/performance-manager';
 import { ExtensionManager } from './managers/extension-manager';
 import { UpdateManager } from './managers/update-manager';
+import { ExtensionPanel } from './managers/extension-panel';
 import { applyNativeMaterial, applyTitleBarOverlay, createMainWindow } from './managers/window-manager';
 import { AiManager } from './ai/ai-manager';
 import { PageTools } from './page-tools';
@@ -109,6 +110,7 @@ export class AetherController {
   readonly fullscreen: FullscreenManager;
   readonly performance: PerformanceManager;
   readonly extensions: ExtensionManager;
+  readonly extensionPanel: ExtensionPanel;
   readonly ai: AiManager;
   readonly tools: PageTools;
   window: BrowserWindow | null = null;
@@ -130,6 +132,21 @@ export class AetherController {
     this.fullscreen = new FullscreenManager(this.settings, this.broadcaster, () => this.model.activeTab()?.url ?? null);
     this.performance = new PerformanceManager(this.tabs, this.downloads, this.settings);
     this.extensions = new ExtensionManager(this.sessions, this.settings);
+    this.extensionPanel = new ExtensionPanel({
+      window: () => this.window,
+      session: () => {
+        const ws = this.model.workspaces.find((w) => w.id === this.model.activeWorkspaceId);
+        return this.sessions.get(this.model.activeTab()?.profileId ?? ws?.profileId ?? DEFAULT_PROFILE.id);
+      },
+      extension: (id) => this.extensions.get(id),
+      openInTab: (url) => this.tabs.create({ url }),
+      closed: () => this.broadcaster.toUi('ext:panelClosed', true),
+      focusPage: () => {
+        const tabId = this.targetTab();
+        if (tabId) this.tabs.webContentsOf(tabId)?.focus();
+      },
+      input: (input, event) => this.onInput(null, input, event),
+    });
     this.ai = new AiManager(this.db, this.settings, this.broadcaster);
     this.tools = new PageTools(this.tabs, this.sessions);
   }
@@ -303,7 +320,8 @@ export class AetherController {
 
   runCommand(id: CommandId): void {
     if (!MAIN_COMMANDS.has(id)) {
-      this.window?.webContents.focus();
+      // The extensions panel opens without taking the keyboard from the page.
+      if (id !== 'extensions.panel') this.window?.webContents.focus();
       this.broadcaster.toUi('command', { id });
       return;
     }
@@ -525,6 +543,7 @@ export class AetherController {
     const router = new IpcRouter(
       (contents) => contents === this.window?.webContents,
       (contents) => this.tabIdOf(contents) !== null,
+      (contents) => this.extensionPanel.isPanel(contents),
     );
     const tab = (value: unknown) => str(value, 64);
     /** Internal pages may only act on the tab they are displayed in. */
@@ -736,6 +755,7 @@ export class AetherController {
           bounds: { x: num(p.bounds.x, -10, 20_000), y: num(p.bounds.y, -10, 20_000), width: num(p.bounds.width, 0, 20_000), height: num(p.bounds.height, 0, 20_000) },
         })),
       );
+      this.extensionPanel.raise();
     });
     router.handle('views:overlay', async (_s, open) => {
       let image: string | null = null;
@@ -748,6 +768,7 @@ export class AetherController {
         }
       }
       this.tabs.setOverlay(open);
+      this.extensionPanel.setCovered(open);
       if (!open) this.tabs.focusActive();
       return image;
     });
@@ -908,6 +929,17 @@ export class AetherController {
     router.handle('ext:list', () => this.extensions.list());
     router.handle('ext:load', () => this.extensions.pickAndLoad(this.window));
     router.handle('ext:remove', (_s, id) => this.extensions.remove(str(id, 64)));
+    const rect = (value: unknown) => {
+      if (value === null) return null;
+      const r = value as { x: unknown; y: unknown; width: unknown; height: unknown };
+      if (!r || typeof r !== 'object') throw new TypeError('Expected a rectangle');
+      return { x: num(r.x, -10, 20_000), y: num(r.y, -10, 20_000), width: num(r.width, 0, 20_000), height: num(r.height, 0, 20_000) };
+    };
+    router.handle('ext:panel', (_s, bounds) => this.extensionPanel.setBounds(rect(bounds)));
+    router.handle('ext:openPage', (_s, id, page) => this.extensionPanel.openPage(str(id, 64), oneOf(page, ['popup', 'options'] as const)));
+    router.handle('ext:pageBounds', (_s, bounds) => this.extensionPanel.setPageRect(rect(bounds)));
+    router.handle('ext:closePage', () => this.extensionPanel.closePage());
+    router.handle('ext:closePanel', () => this.extensionPanel.requestClose());
 
     router.handle('media:pickWallpaper', async () => {
       const options: Electron.OpenDialogOptions = {
@@ -968,6 +1000,7 @@ export class AetherController {
     this.saveSession();
     this.performance.stop();
     this.fullscreen.dispose();
+    this.extensionPanel.destroy();
     if (this.settings.get().privacy.clearOnExit) {
       this.history.clear(null);
       await Promise.all(this.sessions.all().map((ses) => ses.clearStorageData().then(() => ses.clearCache()).catch(() => undefined)));

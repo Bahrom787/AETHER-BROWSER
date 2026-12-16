@@ -5,7 +5,7 @@
 import { StrictMode, Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@common/styles.css';
-import { INTERNAL_PAGES, type InternalPage } from '@shared/url';
+import { INTERNAL_PAGES, PANEL_PAGE, type InternalPage } from '@shared/url';
 import { BridgeShell, PlainShell } from './Shell';
 
 const host = location.hostname as InternalPage;
@@ -27,10 +27,17 @@ const pages: Record<InternalPage, ReturnType<typeof lazy>> = {
 
 const Page = pages[page];
 const withoutBridge = page === 'error' || page === 'json';
+// The extensions panel has its own view and its own small shell (see ExtPanel).
+const ExtPanel = lazy(() => import('./pages/ExtPanel'));
+const isPanel = location.hostname === PANEL_PAGE;
 
 createRoot(document.getElementById('root') as HTMLElement).render(
   <StrictMode>
-    {withoutBridge ? (
+    {isPanel ? (
+      <Suspense fallback={null}>
+        <ExtPanel />
+      </Suspense>
+    ) : withoutBridge ? (
       <PlainShell>
         <Suspense fallback={null}>
           <Page />

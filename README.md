@@ -48,6 +48,14 @@ Aether does not pin an older, unsupported Electron to reach older systems.
   navigates on its own, and one pane can be maximised.
 - **Command palette:** Ctrl+K / ⌘K with fuzzy search over commands, tabs, bookmarks and
   history. Every shortcut can be changed in Settings → Keyboard shortcuts, with conflict checks.
+- **Extensions panel:** Ctrl+Shift+X / ⌘⇧X, or *Extensions panel* in the command palette.
+  A floating panel over the page that lists loaded extensions and opens their popup or options
+  page. It works in every interface mode, Immersive, Pure and Custom included, without leaving
+  full screen. Opening it does not take the keyboard from the page; Esc closes it.
+  In tests with a sample MV3 extension, popups could use `chrome.runtime`, `storage`, `tabs`,
+  `scripting`, `action`, `i18n`, `management`, `permissions` and `alarms`, content scripts ran
+  and the background service worker answered messages. `contextMenus`, `notifications` and
+  `sidePanel` are not available. Loading is for unpacked extensions only.
 - **Developer mode:** local projects (localhost), page info, viewport sizes, colour picker,
   basic accessibility checks, a JSON viewer, temporary CSS, a gradient generator, screenshots.
 - **AI sidebar:** OpenRouter, OpenAI, Anthropic, Gemini, Ollama, LM Studio and any
@@ -68,6 +76,8 @@ and web pages get none. See [docs/SECURITY.md](docs/SECURITY.md).
 
 Extensions: Aether can load unpacked extensions through Electron's extension support, which
 covers only part of the Chrome extension APIs. Most Chrome Web Store extensions will not work.
+The extensions panel shows a page as it is: it does not hide from a site that you switched to
+the panel, and it does not change what a page can learn about focus or visibility.
 
 ## Getting started
 

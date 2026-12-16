@@ -1,0 +1,4 @@
+{
+  "extName": { "message": "Aether Sample Extension" },
+  "extDescription": { "message": "Test fixture: a popup, an options page, a content script and a background worker." }
+}

@@ -39,6 +39,15 @@ export const INTERNAL_PAGES = [
 ] as const;
 export type InternalPage = (typeof INTERNAL_PAGES)[number];
 
+/**
+ * The floating extensions panel. It is served like an internal page but never opens in a tab:
+ * it lives in its own view above the page and gets its own, smaller set of IPC channels.
+ */
+export const PANEL_PAGE = 'extpanel';
+export const PANEL_URL = `aether://${PANEL_PAGE}/`;
+/** Hosts the aether:// protocol serves documents for. */
+export const SERVED_PAGES: readonly string[] = [...INTERNAL_PAGES, PANEL_PAGE];
+
 export const NEW_TAB_URL = 'aether://newtab/';
 
 export function buildSearchUrl(query: string, engineId: string, customTemplate?: string | null): string {

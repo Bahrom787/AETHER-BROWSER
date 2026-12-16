@@ -3,6 +3,16 @@
 All notable changes to Aether Browser are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses semantic versioning.
 
+## [Unreleased]
+
+### Added
+- Extensions panel (Ctrl+Shift+X / ⌘⇧X and the command palette): a floating panel over the
+  page that opens extension popups and options pages in every interface mode, Immersive, Pure
+  and Custom included, without leaving full screen. It does not move focus from the page.
+- Extensions now show their localized name, description and icon.
+- A sample MV3 extension in `tests/fixtures` and an end-to-end test that records which
+  `chrome.*` APIs its popup can use.
+
 ## [0.1.0] - 2026-12-16
 
 First development version. Nothing has been released yet.

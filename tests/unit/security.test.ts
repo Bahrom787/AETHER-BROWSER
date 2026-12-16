@@ -36,6 +36,21 @@ describe('IPC sender checks', () => {
     expect(isChannelAllowed('internal', 'ai:chat')).toBe(false);
     expect(isChannelAllowed('internal', 'settings:get')).toBe(true);
   });
+  it('gives the extensions panel only its own view and a few channels', () => {
+    expect(classifySender('aether://extpanel/', true, false, false, true)).toEqual({ kind: 'panel', page: 'extpanel' });
+    // The panel page cannot be opened in a tab, and the panel view cannot load another page.
+    expect(classifySender('aether://extpanel/', true, false, true, false)).toBeNull();
+    expect(classifySender('aether://settings/', true, false, false, true)).toBeNull();
+    expect(classifySender('chrome-extension://abc/popup.html', true, false, false, true)).toBeNull();
+    expect(isChannelAllowed('panel', 'ext:openPage')).toBe(true);
+    expect(isChannelAllowed('panel', 'ext:list')).toBe(true);
+    expect(isChannelAllowed('panel', 'settings:update')).toBe(false);
+    expect(isChannelAllowed('panel', 'ext:remove')).toBe(false);
+    expect(isChannelAllowed('panel', 'ext:panel')).toBe(false);
+    expect(isChannelAllowed('panel', 'tab:create')).toBe(false);
+    expect(isChannelAllowed('internal', 'ext:openPage')).toBe(false);
+    expect(isChannelAllowed('ui', 'ext:openPage')).toBe(false);
+  });
 });
 
 describe('argument validation', () => {

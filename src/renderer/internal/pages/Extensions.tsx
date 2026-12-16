@@ -33,9 +33,10 @@ export default function Extensions() {
         }
       />
       <div className="glass rim ae-card p-4 mb-5 text-sm text-muted leading-relaxed">
-        Aether runs on Electron, which supports only part of the Chrome extensions API. Unpacked extensions with content scripts and simple background workers
-        usually work. Extensions that rely on browser actions, side panels, identity, or many <code>chrome.*</code> APIs may not work. Installing from the Chrome
-        Web Store is not supported.
+        Aether runs on Electron, which supports only part of the Chrome extensions API. Unpacked extensions with content scripts, background workers and
+        popups usually work: open a popup from the extensions panel (Ctrl+Shift+X, or ⌘⇧X on a Mac), which also works in Immersive and Pure modes.
+        Extensions that rely on context menus, notifications, side panels, identity, or other missing <code>chrome.*</code> APIs may not work. Installing from
+        the Chrome Web Store is not supported.
       </div>
       {error ? <div className="mb-3 text-sm text-[var(--ae-danger)]">{error}</div> : null}
       <Section title="Loaded extensions">
