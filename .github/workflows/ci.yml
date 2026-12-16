@@ -57,8 +57,9 @@ jobs:
           - name: macos
             os: macos-latest
             # Ad-hoc signature ("-"): no certificate, but Apple Silicon Macs need a
-            # valid signature to open the app at all. Gatekeeper still warns.
-            args: --mac -c.mac.identity=-
+            # valid signature to open the app at all. Gatekeeper still warns. The hardened
+            # runtime stays on for real, certificate-signed releases (release.yml).
+            args: --mac -c.mac.identity=- -c.mac.hardenedRuntime=false
     runs-on: ${{ matrix.os }}
     env:
       # No signing in CI builds: these are test builds, not releases.
