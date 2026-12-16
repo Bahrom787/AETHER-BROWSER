@@ -1,0 +1,376 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+
+@theme {
+  --color-ae-text: var(--ae-text);
+  --color-ae-muted: var(--ae-muted);
+  --color-ae-accent: var(--ae-accent);
+  --color-ae-border: var(--ae-border);
+  --color-ae-raised: var(--ae-raised);
+  --color-ae-surface: var(--ae-surface);
+  --color-ae-danger: var(--ae-danger);
+  --color-ae-success: var(--ae-success);
+  --color-ae-warning: var(--ae-warning);
+}
+
+:root {
+  --ae-base: #0b0d12;
+  --ae-g1: #1d2b64;
+  --ae-g2: #3a1c71;
+  --ae-g3: #0f3443;
+  --ae-surface: rgba(22, 25, 34, 0.62);
+  --ae-surface-solid: rgba(22, 25, 34, 0.97);
+  --ae-raised: rgba(255, 255, 255, 0.08);
+  --ae-border: rgba(255, 255, 255, 0.1);
+  --ae-text: #f4f6fb;
+  --ae-muted: rgba(244, 246, 251, 0.58);
+  --ae-accent: #7c9cff;
+  --ae-accent-soft: rgba(124, 156, 255, 0.18);
+  --ae-accent-text: #0b0d12;
+  --ae-danger: #ff6b6b;
+  --ae-success: #4ade80;
+  --ae-warning: #fbbf24;
+  --ae-blur: 32px;
+  --ae-saturate: 1.6;
+  --ae-radius: 14px;
+  --ae-radius-sm: 9px;
+  --ae-icon: 16px;
+  --ae-font: 'Inter Variable', system-ui, sans-serif;
+  --ae-speed: 1;
+  --ae-toolbar-h: 44px;
+  --ae-tab-h: 34px;
+  --ae-sidebar-w: 252px;
+  --ae-page-radius: 10px;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--ae-font);
+  color: var(--ae-text);
+  background: transparent;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  overflow: hidden;
+}
+
+input,
+textarea,
+[contenteditable='true'] {
+  user-select: text;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ae-accent);
+  outline-offset: 1px;
+}
+
+::selection {
+  background: var(--ae-accent-soft);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--ae-raised);
+  border-radius: 10px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.drag {
+  -webkit-app-region: drag;
+}
+.no-drag,
+.drag button,
+.drag input,
+.drag a {
+  -webkit-app-region: no-drag;
+}
+
+/* ---------- glass ---------- */
+
+.glass {
+  background: var(--ae-surface);
+  border: 1px solid var(--ae-border);
+  backdrop-filter: blur(var(--ae-blur)) saturate(var(--ae-saturate));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 10px 30px -12px rgba(0, 0, 0, 0.45);
+}
+
+[data-scheme='light'] .glass {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    0 10px 30px -14px rgba(15, 23, 42, 0.25);
+}
+
+/* Liquid glass: an SVG displacement map refracts the background behind the panel (Chromium only). */
+[data-effects='full'] .glass.liquid {
+  backdrop-filter: blur(calc(var(--ae-blur) * 0.6)) saturate(var(--ae-saturate)) url(#ae-liquid-filter);
+}
+
+.glass-solid {
+  background: var(--ae-surface-solid);
+  border: 1px solid var(--ae-border);
+  box-shadow: 0 18px 50px -18px rgba(0, 0, 0, 0.6);
+}
+
+/* Glossy rim that catches light, part of the liquid glass look. */
+.rim {
+  position: relative;
+}
+.rim::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0) 35%, rgba(255, 255, 255, 0) 65%, rgba(255, 255, 255, 0.18));
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+/* ---------- controls ---------- */
+
+.ae-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--ae-radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: default;
+  white-space: nowrap;
+  transition:
+    background calc(0.15s * var(--ae-speed)),
+    transform calc(0.15s * var(--ae-speed)),
+    opacity 0.15s;
+}
+.ae-btn:hover {
+  background: var(--ae-raised);
+}
+.ae-btn:active {
+  transform: scale(0.97);
+}
+.ae-btn:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.ae-btn.primary {
+  background: var(--ae-accent);
+  color: var(--ae-accent-text);
+  font-weight: 600;
+}
+.ae-btn.primary:hover {
+  filter: brightness(1.08);
+}
+.ae-btn.danger {
+  color: var(--ae-danger);
+}
+.ae-btn.subtle {
+  background: var(--ae-raised);
+}
+
+[data-buttons='solid'] .ae-btn.subtle,
+[data-buttons='solid'] .ae-icon-btn {
+  background: var(--ae-raised);
+}
+[data-buttons='outline'] .ae-btn.subtle,
+[data-buttons='outline'] .ae-icon-btn {
+  border-color: var(--ae-border);
+}
+
+.ae-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--ae-radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ae-text);
+  flex: none;
+  transition:
+    background calc(0.15s * var(--ae-speed)),
+    transform calc(0.15s * var(--ae-speed));
+}
+.ae-icon-btn:hover {
+  background: var(--ae-raised);
+}
+.ae-icon-btn:active {
+  transform: scale(0.94);
+}
+.ae-icon-btn:disabled {
+  opacity: 0.35;
+  pointer-events: none;
+}
+.ae-icon-btn.active {
+  background: var(--ae-accent-soft);
+  color: var(--ae-accent);
+}
+.ae-icon-btn svg,
+.ae-btn svg {
+  width: var(--ae-icon);
+  height: var(--ae-icon);
+}
+
+.ae-input {
+  height: 32px;
+  width: 100%;
+  padding: 0 10px;
+  border-radius: var(--ae-radius-sm);
+  border: 1px solid var(--ae-border);
+  background: var(--ae-raised);
+  color: var(--ae-text);
+  outline: none;
+  font: inherit;
+}
+.ae-input:focus {
+  border-color: var(--ae-accent);
+  box-shadow: 0 0 0 3px var(--ae-accent-soft);
+}
+textarea.ae-input {
+  height: auto;
+  padding: 8px 10px;
+  resize: vertical;
+}
+select.ae-input {
+  appearance: none;
+  padding-right: 28px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--ae-muted) 50%), linear-gradient(135deg, var(--ae-muted) 50%, transparent 50%);
+  background-position:
+    calc(100% - 14px) 50%,
+    calc(100% - 9px) 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+select.ae-input option {
+  background: var(--ae-surface-solid);
+  color: var(--ae-text);
+}
+
+.ae-toggle {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--ae-raised);
+  border: 1px solid var(--ae-border);
+  transition: background calc(0.2s * var(--ae-speed));
+  flex: none;
+}
+.ae-toggle::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--ae-text);
+  transition: transform calc(0.2s * var(--ae-speed));
+}
+.ae-toggle[aria-checked='true'] {
+  background: var(--ae-accent);
+}
+.ae-toggle[aria-checked='true']::after {
+  transform: translateX(16px);
+  background: var(--ae-accent-text);
+}
+
+input[type='range'].ae-range {
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--ae-raised);
+  outline: none;
+}
+input[type='range'].ae-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ae-accent);
+  border: 2px solid var(--ae-surface-solid);
+  box-shadow: 0 0 0 1px var(--ae-border);
+}
+
+.ae-kbd {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--ae-border);
+  background: var(--ae-raised);
+  font-size: 11px;
+  color: var(--ae-muted);
+  font-family: var(--ae-font);
+}
+
+.ae-card {
+  border-radius: var(--ae-radius);
+}
+
+.text-muted {
+  color: var(--ae-muted);
+}
+
+.truncate-1 {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+[data-motion='reduced'] *,
+[data-motion='reduced'] *::before,
+[data-motion='reduced'] *::after {
+  transition-duration: 0s !important;
+  animation-duration: 0s !important;
+}
+
+@keyframes ae-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.ae-spin {
+  animation: ae-spin 0.9s linear infinite;
+}
+
+@keyframes ae-pulse {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
+}

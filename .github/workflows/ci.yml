@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck, lint, tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - name: Install a virtual display for the end-to-end tests
+        run: sudo apt-get update && sudo apt-get install -y xvfb xdotool
+      # Ubuntu 24.04 blocks unprivileged user namespaces through AppArmor, which
+      # Chromium's sandbox needs. This lifts the runner's restriction; the app's
+      # own sandbox stays on (the tests never pass --no-sandbox).
+      - name: Allow Chromium's sandbox on the runner
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: End-to-end tests
+        run: xvfb-run -a -s "-screen 0 1440x900x24" npx playwright test
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-results
+          path: test-results/
+          retention-days: 7
+
+  package:
+    name: Package (${{ matrix.name }})
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            os: windows-latest
+            args: --win --x64 --arm64
+          - name: macos
+            os: macos-latest
+            args: --mac
+    runs-on: ${{ matrix.os }}
+    env:
+      # No signing in CI builds: these are test builds, not releases.
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx electron-builder ${{ matrix.args }} --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aether-${{ matrix.name }}
+          path: |
+            release/*/*.exe
+            release/*/*.dmg
+            release/*/*.zip
+          if-no-files-found: error
+          retention-days: 14

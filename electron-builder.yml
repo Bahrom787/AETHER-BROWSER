@@ -1,0 +1,62 @@
+# Packaging for Aether Browser. Docs: https://www.electron.build/configuration
+appId: app.aether.browser
+productName: Aether Browser
+copyright: Copyright © 2026 Aether Browser contributors
+directories:
+  output: release/${version}
+  buildResources: build
+files:
+  - out/**/*
+  - package.json
+  - '!**/*.map'
+asar: true
+# Code signing is not configured in this repository on purpose: certificates and
+# passwords come only from CI secrets or the developer's machine, never from git.
+# Nothing is published automatically. The release workflow uploads to a draft
+# GitHub release only when it is started by hand.
+publish: null
+
+win:
+  icon: build/icon.png
+  target:
+    - target: nsis
+      arch: [x64, arm64]
+    - target: portable
+      arch: [x64, arm64]
+  artifactName: Aether-Browser-${version}-${os}-${arch}-${target}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Aether Browser
+portable:
+  artifactName: Aether-Browser-${version}-portable-${arch}.${ext}
+
+mac:
+  icon: build/icon.png
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch: [universal, arm64, x64]
+    - target: zip
+      arch: [universal]
+  hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  # The NS*UsageDescription strings macOS shows when a site asks for the camera,
+  # microphone or location through the browser's own permission prompt.
+  extendInfo:
+    NSCameraUsageDescription: A website you visit asked to use the camera. Aether asks you first.
+    NSMicrophoneUsageDescription: A website you visit asked to use the microphone. Aether asks you first.
+    NSLocationUsageDescription: A website you visit asked for your location. Aether asks you first.
+  artifactName: Aether-Browser-${version}-mac-${arch}.${ext}
+dmg:
+  sign: false
+
+linux:
+  icon: build/icon.png
+  category: Network;WebBrowser
+  target: [AppImage]
+  artifactName: Aether-Browser-${version}-linux-${arch}.${ext}

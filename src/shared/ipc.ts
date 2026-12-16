@@ -1,0 +1,419 @@
+/**
+ * The IPC contract. Every channel has a single typed signature shared by the main process
+ * handlers and the renderer-side client. Preload scripts only forward channels listed here.
+ */
+import type { CommandId } from './commands';
+import type { UiMode } from './fullscreen';
+import type { Settings, SettingsPatch } from './settings';
+import type {
+  A11yIssue,
+  BookmarkNode,
+  BrowserSnapshot,
+  DownloadInfo,
+  ExtensionInfo,
+  HistoryEntry,
+  PageInfo,
+  PermissionDecision,
+  PermissionPrompt,
+  PermissionRecord,
+  ProcessMetric,
+  SplitMode,
+  SplitLayout,
+  SuggestionItem,
+  TabGroup,
+  TabId,
+  UpdateStatus,
+  ViewPlacement,
+  Workspace,
+  AppNotice,
+} from './types';
+
+export interface CreateTabOptions {
+  url?: string;
+  workspaceId?: string;
+  activate?: boolean;
+  /** Insert right after this tab. */
+  afterTabId?: string;
+  pinned?: boolean;
+}
+
+export interface AiChatMessage {
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+}
+
+export interface AiChatRequest {
+  requestId: string;
+  providerId: string;
+  messages: AiChatMessage[];
+}
+
+export type AiStreamEvent =
+  | { requestId: string; type: 'delta'; text: string }
+  | { requestId: string; type: 'done' }
+  | { requestId: string; type: 'error'; message: string };
+
+export interface ScreenshotResult {
+  path: string;
+  dataUrl: string;
+}
+
+export type ContextAction =
+  | { kind: 'ai-ask'; text: string; tabId: TabId | null }
+  | { kind: 'ai-translate'; text: string; tabId: TabId | null }
+  | { kind: 'ai-explain'; text: string; tabId: TabId | null };
+
+/** Request/response channels: name -> (args) => result. */
+export interface InvokeMap {
+  'state:get': () => BrowserSnapshot;
+  'settings:get': () => Settings;
+  'settings:update': (patch: SettingsPatch) => Settings;
+  'settings:replaceSection': <K extends keyof Settings>(key: K, value: Settings[K]) => Settings;
+  'settings:reset': (section?: keyof Settings) => Settings;
+  'settings:exportAppearance': () => string;
+  'settings:importAppearance': (json: string) => Settings;
+  'settings:exportToFile': () => boolean;
+  'settings:importFromFile': () => Settings | null;
+  'settings:systemDark': () => boolean;
+
+  'tab:create': (options: CreateTabOptions) => TabId;
+  'tab:close': (tabId: TabId) => void;
+  'tab:closeOthers': (tabId: TabId) => void;
+  'tab:activate': (tabId: TabId) => void;
+  'tab:navigate': (tabId: TabId | null, input: string) => void;
+  'tab:back': (tabId: TabId) => void;
+  'tab:forward': (tabId: TabId) => void;
+  'tab:reload': (tabId: TabId, ignoreCache: boolean) => void;
+  'tab:stop': (tabId: TabId) => void;
+  'tab:duplicate': (tabId: TabId) => TabId | null;
+  'tab:pin': (tabId: TabId, pinned: boolean) => void;
+  'tab:mute': (tabId: TabId, muted: boolean) => void;
+  'tab:move': (tabId: TabId, toIndex: number, workspaceId?: string) => void;
+  'tab:reopenClosed': () => TabId | null;
+  'tab:setGroup': (tabId: TabId, groupId: string | null) => void;
+  'tab:zoom': (tabId: TabId, action: 'in' | 'out' | 'reset' | number) => void;
+  'tab:find': (tabId: TabId, text: string, options: { forward: boolean; findNext: boolean; matchCase: boolean }) => void;
+  'tab:stopFind': (tabId: TabId) => void;
+  'tab:sleep': (tabId: TabId) => boolean;
+  'tab:devtools': (tabId: TabId) => void;
+  'tab:print': (tabId: TabId) => void;
+  'tab:screenshot': (tabId: TabId, fullPage: boolean) => ScreenshotResult | null;
+  'tab:history': (tabId: TabId) => { entries: { url: string; title: string }[]; index: number };
+  'tab:goToIndex': (tabId: TabId, index: number) => void;
+
+  'group:create': (tabIds: TabId[], name: string, color: string) => string;
+  'group:update': (groupId: string, patch: Partial<Omit<TabGroup, 'id' | 'workspaceId'>>) => void;
+  'group:remove': (groupId: string, closeTabs: boolean) => void;
+
+  'workspace:create': (data: Partial<Omit<Workspace, 'id' | 'order'>>) => string;
+  'workspace:update': (id: string, patch: Partial<Omit<Workspace, 'id'>>) => void;
+  'workspace:remove': (id: string) => void;
+  'workspace:activate': (id: string) => void;
+  'workspace:reorder': (ids: string[]) => void;
+
+  'profile:create': (name: string, color: string) => string;
+  'profile:rename': (id: string, name: string) => void;
+  'profile:remove': (id: string) => void;
+  'profile:clearData': (id: string, what: ('cookies' | 'cache' | 'storage')[]) => void;
+
+  'split:create': (tabIds: TabId[], mode: SplitMode) => string | null;
+  'split:update': (id: string, patch: Partial<Pick<SplitLayout, 'mode' | 'sizes' | 'focusedTabId' | 'tabIds'>>) => void;
+  'split:remove': (id: string) => void;
+
+  'views:layout': (placements: ViewPlacement[]) => void;
+  'views:overlay': (open: boolean) => string | null;
+
+  'window:minimize': () => void;
+  'window:toggleMaximize': () => void;
+  'window:close': () => void;
+  'window:setFullScreen': (value: boolean | 'toggle') => void;
+  'window:showAppMenu': (x: number, y: number) => void;
+  'window:tabMenu': (tabId: TabId) => void;
+  /** Shows or hides the native window buttons and matches their colour to the theme. */
+  'window:setChrome': (visible: boolean, dark: boolean) => void;
+  /** Runs a browser command by id, the same way its keyboard shortcut would. */
+  'command:run': (id: CommandId) => void;
+  /** The settings page is recording a shortcut: pass its keys through instead of running commands. */
+  'shortcuts:recording': (active: boolean) => void;
+
+  'ui:setMode': (mode: UiMode, presetId?: string) => void;
+  'ui:reveal': (revealed: boolean) => void;
+
+  'omnibox:suggest': (text: string) => SuggestionItem[];
+
+  'history:query': (text: string, limit: number, offset: number) => HistoryEntry[];
+  'history:recent': (limit: number) => HistoryEntry[];
+  'history:topSites': (limit: number) => HistoryEntry[];
+  'history:delete': (id: number) => void;
+  'history:clear': (sinceMs: number | null) => void;
+
+  'bookmarks:list': () => BookmarkNode[];
+  'bookmarks:add': (data: { parentId: string | null; title: string; url: string | null; type: 'folder' | 'bookmark' }) => string;
+  'bookmarks:update': (id: string, patch: { title?: string; url?: string | null }) => void;
+  'bookmarks:remove': (id: string) => void;
+  'bookmarks:move': (id: string, parentId: string | null, position: number) => void;
+  'bookmarks:findByUrl': (url: string) => BookmarkNode | null;
+  'bookmarks:toggle': (url: string, title: string) => boolean;
+
+  'downloads:list': () => DownloadInfo[];
+  'downloads:action': (id: string, action: 'pause' | 'resume' | 'cancel' | 'open' | 'show' | 'remove' | 'retry') => void;
+  'downloads:clear': () => void;
+
+  'permissions:respond': (promptId: string, decision: 'allow' | 'deny', remember: boolean) => void;
+  'permissions:list': () => PermissionRecord[];
+  'permissions:set': (origin: string, permission: string, decision: PermissionDecision) => void;
+  'permissions:clear': (origin: string | null) => void;
+
+  'site:cookies': (profileId: string, url: string | null) => { name: string; domain: string; path: string; secure: boolean; httpOnly: boolean; expires: number | null }[];
+  'site:clearCookies': (profileId: string, url: string | null) => void;
+  'site:clearCache': (profileId: string) => void;
+
+  'ai:setKey': (providerId: string, key: string) => void;
+  'ai:hasKey': (providerId: string) => boolean;
+  'ai:removeKey': (providerId: string) => void;
+  'ai:listModels': (providerId: string) => string[];
+  'ai:chat': (request: AiChatRequest) => void;
+  'ai:cancel': (requestId: string) => void;
+  'ai:pageContent': (tabId: TabId) => { title: string; url: string; text: string; truncated: boolean };
+  'ai:encryptionAvailable': () => boolean;
+
+  'dev:pageInfo': (tabId: TabId) => PageInfo;
+  'dev:a11y': (tabId: TabId) => A11yIssue[];
+  'dev:insertCss': (tabId: TabId, css: string) => string;
+  'dev:removeCss': (tabId: TabId, key: string) => void;
+  'dev:emulate': (tabId: TabId, config: { width: number; height: number; scale: number; mobile: boolean } | null) => void;
+  'dev:capture': (tabId: TabId) => string | null;
+  'dev:pageText': (tabId: TabId) => { contentType: string; text: string };
+
+  'perf:metrics': () => ProcessMetric[];
+
+  'ext:list': () => ExtensionInfo[];
+  'ext:load': () => ExtensionInfo | null;
+  'ext:remove': (id: string) => void;
+
+  'media:pickWallpaper': () => { id: string; type: 'image' | 'video' } | null;
+  'app:info': () => { name: string; version: string; electron: string; chrome: string; node: string; platform: string; arch: string; userData: string };
+  'update:status': () => UpdateStatus;
+  'update:check': () => UpdateStatus;
+  'update:download': () => void;
+  'update:install': () => void;
+}
+
+export type InvokeChannel = keyof InvokeMap;
+
+/** Main -> renderer events. */
+export interface EventMap {
+  state: BrowserSnapshot;
+  settings: Settings;
+  command: { id: CommandId };
+  'ui:revealed': boolean;
+  'permission:prompt': PermissionPrompt;
+  'permission:resolved': string;
+  downloads: DownloadInfo[];
+  'download:started': DownloadInfo;
+  'ai:stream': AiStreamEvent;
+  'context:action': ContextAction;
+  'system:theme': boolean;
+  notice: AppNotice;
+  'devmode:color': { tabId: TabId };
+  update: UpdateStatus;
+}
+
+export type EventChannel = keyof EventMap;
+
+/** Channels the privileged browser UI may call. */
+export const UI_CHANNELS: readonly InvokeChannel[] = [
+  'state:get',
+  'settings:get',
+  'settings:update',
+  'settings:replaceSection',
+  'settings:reset',
+  'settings:exportAppearance',
+  'settings:importAppearance',
+  'settings:exportToFile',
+  'settings:importFromFile',
+  'settings:systemDark',
+  'tab:create',
+  'tab:close',
+  'tab:closeOthers',
+  'tab:activate',
+  'tab:navigate',
+  'tab:back',
+  'tab:forward',
+  'tab:reload',
+  'tab:stop',
+  'tab:duplicate',
+  'tab:pin',
+  'tab:mute',
+  'tab:move',
+  'tab:reopenClosed',
+  'tab:setGroup',
+  'tab:zoom',
+  'tab:find',
+  'tab:stopFind',
+  'tab:sleep',
+  'tab:devtools',
+  'tab:print',
+  'tab:screenshot',
+  'tab:history',
+  'tab:goToIndex',
+  'group:create',
+  'group:update',
+  'group:remove',
+  'workspace:create',
+  'workspace:update',
+  'workspace:remove',
+  'workspace:activate',
+  'workspace:reorder',
+  'profile:create',
+  'profile:rename',
+  'profile:remove',
+  'profile:clearData',
+  'split:create',
+  'split:update',
+  'split:remove',
+  'views:layout',
+  'views:overlay',
+  'window:minimize',
+  'window:toggleMaximize',
+  'window:close',
+  'window:setFullScreen',
+  'window:showAppMenu',
+  'window:tabMenu',
+  'window:setChrome',
+  'command:run',
+  'ui:setMode',
+  'ui:reveal',
+  'omnibox:suggest',
+  'history:query',
+  'history:recent',
+  'history:topSites',
+  'history:delete',
+  'history:clear',
+  'bookmarks:list',
+  'bookmarks:add',
+  'bookmarks:update',
+  'bookmarks:remove',
+  'bookmarks:move',
+  'bookmarks:findByUrl',
+  'bookmarks:toggle',
+  'downloads:list',
+  'downloads:action',
+  'downloads:clear',
+  'permissions:respond',
+  'permissions:list',
+  'permissions:set',
+  'permissions:clear',
+  'site:cookies',
+  'site:clearCookies',
+  'site:clearCache',
+  'ai:setKey',
+  'ai:hasKey',
+  'ai:removeKey',
+  'ai:listModels',
+  'ai:chat',
+  'ai:cancel',
+  'ai:pageContent',
+  'ai:encryptionAvailable',
+  'dev:pageInfo',
+  'dev:a11y',
+  'dev:insertCss',
+  'dev:removeCss',
+  'dev:emulate',
+  'dev:capture',
+  'dev:pageText',
+  'perf:metrics',
+  'ext:list',
+  'ext:load',
+  'ext:remove',
+  'media:pickWallpaper',
+  'app:info',
+];
+
+/**
+ * Channels available to internal aether:// pages (new tab, settings, history...).
+ * They cannot control windows or views and cannot read page contents of other tabs.
+ */
+export const INTERNAL_CHANNELS: readonly InvokeChannel[] = [
+  'state:get',
+  'settings:get',
+  'settings:update',
+  'settings:replaceSection',
+  'settings:reset',
+  'settings:exportAppearance',
+  'settings:importAppearance',
+  'settings:exportToFile',
+  'settings:importFromFile',
+  'settings:systemDark',
+  'tab:create',
+  'tab:navigate',
+  'tab:activate',
+  'workspace:create',
+  'workspace:update',
+  'workspace:remove',
+  'profile:create',
+  'profile:rename',
+  'profile:remove',
+  'profile:clearData',
+  'ui:setMode',
+  'shortcuts:recording',
+  'omnibox:suggest',
+  'history:query',
+  'history:recent',
+  'history:topSites',
+  'history:delete',
+  'history:clear',
+  'bookmarks:list',
+  'bookmarks:add',
+  'bookmarks:update',
+  'bookmarks:remove',
+  'bookmarks:move',
+  'downloads:list',
+  'downloads:action',
+  'downloads:clear',
+  'permissions:list',
+  'permissions:set',
+  'permissions:clear',
+  'site:cookies',
+  'site:clearCookies',
+  'site:clearCache',
+  'ai:setKey',
+  'ai:hasKey',
+  'ai:removeKey',
+  'ai:listModels',
+  'ai:encryptionAvailable',
+  'perf:metrics',
+  'ext:list',
+  'ext:load',
+  'ext:remove',
+  'media:pickWallpaper',
+  'app:info',
+  'update:status',
+  'update:check',
+  'update:download',
+  'update:install',
+];
+
+export const UI_EVENTS: readonly EventChannel[] = [
+  'state',
+  'settings',
+  'command',
+  'ui:revealed',
+  'permission:prompt',
+  'permission:resolved',
+  'downloads',
+  'download:started',
+  'ai:stream',
+  'context:action',
+  'system:theme',
+  'notice',
+  'devmode:color',
+];
+
+export const INTERNAL_EVENTS: readonly EventChannel[] = ['state', 'settings', 'downloads', 'system:theme', 'update'];
+
+export interface AetherBridge {
+  invoke<C extends InvokeChannel>(channel: C, ...args: Parameters<InvokeMap[C]>): Promise<Awaited<ReturnType<InvokeMap[C]>>>;
+  on<E extends EventChannel>(event: E, listener: (payload: EventMap[E]) => void): () => void;
+  platform: string;
+}

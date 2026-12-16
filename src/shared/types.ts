@@ -1,0 +1,249 @@
+/**
+ * Shared domain types used by the main process, the preload bridges and the renderers.
+ * Everything that crosses the IPC boundary is described here so both sides stay in sync.
+ */
+
+export type TabId = string;
+export type WorkspaceId = string;
+export type ProfileId = string;
+export type GroupId = string;
+
+export type SecurityState = 'secure' | 'insecure' | 'internal' | 'file' | 'error';
+
+export interface FindResult {
+  activeMatchOrdinal: number;
+  matches: number;
+}
+
+export interface TabState {
+  id: TabId;
+  workspaceId: WorkspaceId;
+  profileId: ProfileId;
+  url: string;
+  title: string;
+  favicon: string | null;
+  loading: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  pinned: boolean;
+  groupId: GroupId | null;
+  muted: boolean;
+  audible: boolean;
+  /** The tab has no live renderer process: it was restored lazily or put to sleep. */
+  sleeping: boolean;
+  crashed: boolean;
+  zoom: number;
+  security: SecurityState;
+  /** Last error shown for the main frame (certificate, DNS, ...), if any. */
+  error: { code: number; description: string; url: string } | null;
+  lastActiveAt: number;
+  createdAt: number;
+  find: FindResult | null;
+  /** The page itself requested fullscreen (HTML5 Fullscreen API, e.g. a video player). */
+  htmlFullscreen: boolean;
+  /** Device emulation for responsive design mode. */
+  emulation: { width: number; height: number; scale: number; mobile: boolean } | null;
+}
+
+export interface TabGroup {
+  id: GroupId;
+  workspaceId: WorkspaceId;
+  name: string;
+  color: string;
+  collapsed: boolean;
+}
+
+export interface Workspace {
+  id: WorkspaceId;
+  name: string;
+  icon: string;
+  color: string;
+  profileId: ProfileId;
+  /** Optional theme override for this workspace. */
+  themeId: string | null;
+  order: number;
+}
+
+export interface Profile {
+  id: ProfileId;
+  name: string;
+  color: string;
+}
+
+export type SplitMode = 'horizontal' | 'vertical' | 'grid';
+
+export interface SplitLayout {
+  id: string;
+  workspaceId: WorkspaceId;
+  mode: SplitMode;
+  tabIds: TabId[];
+  /** Relative sizes. horizontal/vertical: one entry per pane. grid: [colSplit, rowSplit]. */
+  sizes: number[];
+  /** Pane that currently receives keyboard focus and toolbar commands. */
+  focusedTabId: TabId;
+}
+
+export interface WindowState {
+  platform: 'darwin' | 'win32' | 'linux' | 'freebsd' | 'openbsd' | 'sunos' | 'aix' | 'android' | 'cygwin' | 'haiku' | 'netbsd' | 'web';
+  isFullScreen: boolean;
+  isMaximized: boolean;
+  isFocused: boolean;
+  /** Version info shown in About and the developer tools. */
+  versions: { app: string; electron: string; chrome: string; node: string };
+}
+
+export interface BrowserSnapshot {
+  tabs: TabState[];
+  groups: TabGroup[];
+  workspaces: Workspace[];
+  profiles: Profile[];
+  splits: SplitLayout[];
+  activeWorkspaceId: WorkspaceId;
+  /** Active tab of every workspace. */
+  activeTabs: Record<WorkspaceId, TabId | null>;
+  closedTabsCount: number;
+  window: WindowState;
+}
+
+/** A rectangle in CSS pixels of the browser UI window. */
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ViewPlacement {
+  tabId: TabId;
+  bounds: Rect;
+  radius: number;
+}
+
+export interface HistoryEntry {
+  id: number;
+  url: string;
+  title: string;
+  visitedAt: number;
+  visitCount: number;
+}
+
+export interface BookmarkNode {
+  id: string;
+  parentId: string | null;
+  type: 'folder' | 'bookmark';
+  title: string;
+  url: string | null;
+  position: number;
+  createdAt: number;
+}
+
+export type DownloadStatus = 'progressing' | 'paused' | 'completed' | 'cancelled' | 'interrupted';
+
+export interface DownloadInfo {
+  id: string;
+  url: string;
+  filename: string;
+  savePath: string;
+  mimeType: string;
+  totalBytes: number;
+  receivedBytes: number;
+  status: DownloadStatus;
+  startedAt: number;
+  speed: number;
+  canResume: boolean;
+}
+
+export type PermissionKind =
+  | 'media'
+  | 'geolocation'
+  | 'notifications'
+  | 'midi'
+  | 'clipboard-read'
+  | 'display-capture'
+  | 'fullscreen'
+  | 'pointerLock'
+  | 'openExternal'
+  | 'idle-detection'
+  | 'other';
+
+export type PermissionDecision = 'allow' | 'deny' | 'ask';
+
+export interface PermissionRecord {
+  origin: string;
+  permission: string;
+  decision: PermissionDecision;
+  updatedAt: number;
+}
+
+export interface PermissionPrompt {
+  id: string;
+  tabId: TabId | null;
+  origin: string;
+  permission: string;
+  /** For media requests: which devices the page asked for. */
+  mediaTypes: string[];
+}
+
+export interface SuggestionItem {
+  kind: 'history' | 'bookmark' | 'search' | 'url' | 'tab';
+  title: string;
+  url: string;
+  tabId?: TabId;
+}
+
+export interface ProcessMetric {
+  pid: number;
+  type: string;
+  cpu: number;
+  memoryKb: number;
+  tabId: TabId | null;
+  title: string;
+}
+
+export interface CertificateSummary {
+  subject: string;
+  issuer: string;
+  validFrom: number;
+  validTo: number;
+  fingerprint: string;
+}
+
+export interface PageInfo {
+  url: string;
+  title: string;
+  security: SecurityState;
+  certificate: CertificateSummary | null;
+  cookies: number;
+  zoom: number;
+  timing: Record<string, number> | null;
+  meta: { description: string | null; generator: string | null; lang: string | null; viewport: string | null };
+}
+
+export interface A11yIssue {
+  rule: string;
+  severity: 'error' | 'warning';
+  message: string;
+  selector: string;
+}
+
+export interface ExtensionInfo {
+  id: string;
+  name: string;
+  version: string;
+  path: string;
+  manifestVersion: number;
+}
+
+export interface AppNotice {
+  id: string;
+  kind: 'info' | 'success' | 'warning' | 'error';
+  message: string;
+}
+
+/** Where a check for a new version of Aether stands. */
+export interface UpdateStatus {
+  state: 'idle' | 'unsupported' | 'checking' | 'none' | 'available' | 'downloading' | 'ready' | 'error';
+  version?: string;
+  percent?: number;
+  message?: string;
+}
