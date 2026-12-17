@@ -23,6 +23,7 @@ import type {
   VisualDiff,
   ConsoleEntry,
   MediaAction,
+  TabSet,
   MediaInfo,
   PermissionDecision,
   PermissionPrompt,
@@ -124,6 +125,15 @@ export interface InvokeMap {
 
   'workspace:create': (data: Partial<Omit<Workspace, 'id' | 'order'>>) => string;
   'workspace:update': (id: string, patch: Partial<Omit<Workspace, 'id'>>) => void;
+  'spaces:list': (query: string) => TabSet[];
+  'spaces:saveTabs': (workspaceId: string) => string;
+  'spaces:archive': (workspaceId: string) => string;
+  'spaces:restore': (setId: string) => string;
+  'spaces:rename': (setId: string, name: string) => void;
+  'spaces:delete': (setId: string) => void;
+  'spaces:export': () => string;
+  'spaces:exportToFile': () => boolean;
+  'spaces:import': (json: string) => number;
   'workspace:remove': (id: string) => void;
   'workspace:activate': (id: string) => void;
   'workspace:reorder': (ids: string[]) => void;
@@ -468,6 +478,15 @@ export const INTERNAL_CHANNELS: readonly InvokeChannel[] = [
   'tab:activate',
   'workspace:create',
   'workspace:update',
+  'spaces:list',
+  'spaces:saveTabs',
+  'spaces:archive',
+  'spaces:restore',
+  'spaces:rename',
+  'spaces:delete',
+  'spaces:export',
+  'spaces:exportToFile',
+  'spaces:import',
   'workspace:remove',
   'profile:create',
   'profile:rename',
@@ -581,6 +600,15 @@ export const PAGE_ONLY_CHANNELS: Partial<Record<InvokeChannel, readonly string[]
   'chats:folderCreate': ['ai'],
   'chats:folderRename': ['ai'],
   'chats:folderDelete': ['ai'],
+  'spaces:list': ['settings', 'newtab'],
+  'spaces:saveTabs': ['settings'],
+  'spaces:archive': ['settings'],
+  'spaces:restore': ['settings', 'newtab'],
+  'spaces:rename': ['settings'],
+  'spaces:delete': ['settings'],
+  'spaces:export': ['settings'],
+  'spaces:exportToFile': ['settings'],
+  'spaces:import': ['settings'],
   'bookmarks:duplicates': ['bookmarks'],
   'bookmarks:removeDuplicates': ['bookmarks'],
   'bookmarks:importHtml': ['bookmarks'],

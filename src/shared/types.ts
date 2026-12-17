@@ -79,6 +79,34 @@ export interface Workspace {
   order: number;
 }
 
+/** A tab kept in a saved set: only its address, title and pin. */
+export interface SavedTab {
+  url: string;
+  title: string;
+  pinned: boolean;
+}
+
+/** The tabs of a workspace kept for later. Archived sets belonged to a workspace that was closed. */
+export interface TabSet {
+  id: string;
+  profileId: ProfileId;
+  name: string;
+  icon: string;
+  color: string;
+  themeId: string | null;
+  tabs: SavedTab[];
+  archived: boolean;
+  createdAt: number;
+}
+
+/** What "Export spaces" writes: workspace layouts and saved sets, with no cookies, history or keys. */
+export interface SpacesExport {
+  format: 'aether-spaces';
+  version: 1;
+  exportedAt: string;
+  spaces: { name: string; icon: string; color: string; themeId: string | null; profileName: string; tabs: SavedTab[]; archived: boolean }[];
+}
+
 export interface Profile {
   id: ProfileId;
   name: string;

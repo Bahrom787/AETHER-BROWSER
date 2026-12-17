@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { extname, join } from 'node:path';
 import type { CommandId } from '@shared/commands';
 import { COMMAND_IDS, findCommandForInput } from '@shared/commands';
-import type { BrowserSnapshot, SplitMode, SuggestionItem } from '@shared/types';
+import type { BrowserSnapshot, SpacesExport, SplitMode, SuggestionItem } from '@shared/types';
 import { appearanceExportSchema, effectiveKeybindings, settingsSchema, type Settings } from '@shared/settings';
 import { UI_MODES, type UiMode } from '@shared/fullscreen';
 import { NEW_TAB_URL, buildSearchUrl, hostOf, isAllowedTabUrl, normalizeInput } from '@shared/url';
@@ -40,6 +40,8 @@ import { showPageMenu, showTabMenu, type ContextMenuDeps } from './context-menu'
 import { buildAppMenu } from './app-menu';
 import { installProtocol, wallpaperDir } from './protocol';
 import { debugLog } from './paths';
+import { TabSetStore } from './tab-set-store';
+import { parseSpacesExport } from '@shared/spaces';
 import { ReaderManager } from './reader-manager';
 
 const SESSION_KEY = 'session';
@@ -120,6 +122,7 @@ export class AetherController {
   readonly ai: AiManager;
   readonly chats: ChatStore;
   readonly reader: ReaderManager;
+  readonly tabSets: TabSetStore;
   readonly tools: PageTools;
   window: BrowserWindow | null = null;
   private stateTimer: NodeJS.Timeout | null = null;
@@ -158,6 +161,7 @@ export class AetherController {
     this.ai = new AiManager(this.db, this.settings, this.broadcaster);
     this.chats = new ChatStore(this.db);
     this.reader = new ReaderManager(this.db);
+    this.tabSets = new TabSetStore(this.db);
     this.tools = new PageTools(this.tabs, this.sessions);
   }
 
@@ -548,6 +552,78 @@ export class AetherController {
     if (active && this.settings.get().fullscreen.rememberPerSite) this.fullscreen.rememberForSite(active.url);
   }
 
+  /** Keeps the workspace's tabs (addresses, titles, pins) as a saved set. */
+  private saveTabSet(workspaceId: string, archived: boolean): string {
+    const ws = this.model.workspaces.find((w) => w.id === workspaceId);
+    if (!ws) throw new Error('Workspace not found.');
+    const tabs = this.model
+      .tabsOf(workspaceId)
+      .filter((t) => t.url !== NEW_TAB_URL)
+      .map((t) => ({ url: t.url, title: t.title, pinned: t.pinned }));
+    if (!tabs.length && !archived) throw new Error('This workspace has no pages to save.');
+    return this.tabSets.add({ profileId: ws.profileId, name: ws.name, icon: ws.icon, color: ws.color, themeId: ws.themeId, tabs, archived });
+  }
+
+  /**
+   * Opens a saved set as a new workspace in the set's own profile (the default profile if that
+   * one was deleted), so its pages get the cookies of the profile they were saved from. An
+   * archived set leaves the archive; a saved one stays for next time.
+   */
+  private restoreTabSet(id: string): string {
+    const set = this.tabSets.get(id);
+    if (!set) throw new Error('That saved set no longer exists.');
+    const profileId = this.model.profiles.some((p) => p.id === set.profileId) ? set.profileId : 'default';
+    const ws = this.model.createWorkspace({ name: set.name, icon: set.icon || 'layers', color: set.color || '#7c9cff', profileId, themeId: set.themeId });
+    const tabs = set.tabs.length ? set.tabs : [{ url: NEW_TAB_URL, title: 'New Tab', pinned: false }];
+    tabs.forEach((t, i) => this.tabs.create({ url: t.url, workspaceId: ws.id, activate: false, pinned: t.pinned }, { title: t.title, sleeping: i > 0 }));
+    const first = this.model.tabsOf(ws.id)[0];
+    if (first) this.model.activeTabs[ws.id] = first.id;
+    this.activateWorkspace(ws.id);
+    if (set.archived) this.tabSets.delete(id);
+    this.scheduleState();
+    return ws.id;
+  }
+
+  private exportSpaces(): string {
+    const profileName = (id: string) => this.model.profiles.find((p) => p.id === id)?.name ?? 'Default';
+    const data: SpacesExport = {
+      format: 'aether-spaces',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      spaces: [
+        ...[...this.model.workspaces]
+          .sort((a, b) => a.order - b.order)
+          .map((w) => ({
+            name: w.name,
+            icon: w.icon,
+            color: w.color,
+            themeId: w.themeId,
+            profileName: profileName(w.profileId),
+            tabs: this.model
+              .tabsOf(w.id)
+              .filter((t) => t.url !== NEW_TAB_URL)
+              .map((t) => ({ url: t.url, title: t.title, pinned: t.pinned })),
+            archived: false,
+          })),
+        ...this.tabSets.list().map((t) => ({ name: t.name, icon: t.icon, color: t.color, themeId: t.themeId, profileName: profileName(t.profileId), tabs: t.tabs, archived: t.archived })),
+      ],
+    };
+    return JSON.stringify(data, null, 2);
+  }
+
+  /**
+   * Adds the spaces of an export as saved sets (nothing open changes). A set goes to the
+   * profile with the same name if there is one, otherwise to the default profile.
+   */
+  private importSpaces(json: string): number {
+    const spaces = parseSpacesExport(json);
+    for (const sp of spaces) {
+      const profile = this.model.profiles.find((p) => p.name === sp.profileName);
+      this.tabSets.add({ profileId: profile?.id ?? 'default', name: sp.name, icon: sp.icon, color: sp.color, themeId: sp.themeId, tabs: sp.tabs, archived: sp.archived });
+    }
+    return spaces.length;
+  }
+
   private activateWorkspace(id: string): void {
     if (!this.model.workspaces.some((w) => w.id === id)) return;
     this.model.activeWorkspaceId = id;
@@ -743,6 +819,8 @@ export class AetherController {
       if (patch.icon !== undefined) clean.icon = str(patch.icon, 40);
       if (patch.color !== undefined) clean.color = str(patch.color, 32);
       if (patch.themeId !== undefined) clean.themeId = patch.themeId === null ? null : str(patch.themeId, 64);
+      // The profile select in Settings sent this before, but it was dropped here, so the choice never stuck.
+      if (patch.profileId !== undefined) clean.profileId = str(patch.profileId, 64);
       this.model.updateWorkspace(str(id, 64), clean);
       this.scheduleState();
     });
@@ -752,6 +830,33 @@ export class AetherController {
       for (const tabId of closed) this.tabs.views.get(tabId)?.webContents.close();
       this.activateWorkspace(this.model.activeWorkspaceId);
     });
+    router.handle('spaces:list', (_s, query) => this.tabSets.list(str(query ?? '', 200)));
+    router.handle('spaces:saveTabs', (_s, id) => this.saveTabSet(str(id, 64), false));
+    router.handle('spaces:archive', (_s, id) => {
+      const wsId = str(id, 64);
+      if (this.model.workspaces.length <= 1) throw new Error('Add another workspace before archiving this one.');
+      const setId = this.saveTabSet(wsId, true);
+      const closed = this.model.removeWorkspace(wsId);
+      for (const tabId of closed) this.tabs.views.get(tabId)?.webContents.close();
+      this.activateWorkspace(this.model.activeWorkspaceId);
+      return setId;
+    });
+    router.handle('spaces:restore', (_s, id) => this.restoreTabSet(str(id, 64)));
+    router.handle('spaces:rename', (_s, id, name) => this.tabSets.rename(str(id, 64), str(name, 60)));
+    router.handle('spaces:delete', (_s, id) => this.tabSets.delete(str(id, 64)));
+    router.handle('spaces:export', () => this.exportSpaces());
+    router.handle('spaces:exportToFile', async () => {
+      const json = this.exportSpaces();
+      const result = await dialog.showSaveDialog(this.window ?? undefined!, {
+        title: 'Export spaces',
+        defaultPath: `aether-spaces-${new Date().toISOString().slice(0, 10)}.json`,
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+      });
+      if (result.canceled || !result.filePath) return false;
+      await writeFile(result.filePath, json, 'utf8');
+      return true;
+    });
+    router.handle('spaces:import', (_s, json) => this.importSpaces(str(json, 5_000_000)));
     router.handle('workspace:activate', (_s, id) => this.activateWorkspace(str(id, 64)));
     router.handle('workspace:reorder', (_s, ids) => {
       this.model.reorderWorkspaces(strArray(ids));

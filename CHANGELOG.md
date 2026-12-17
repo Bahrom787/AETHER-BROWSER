@@ -94,6 +94,12 @@ All notable changes to Aether Browser are listed here. The format follows
   scripts, apps), which open only after a second confirmation; a note when a file came over
   plain http from another computer, and when it was saved under a new name because the name
   was taken; a button that opens the downloads folder.
+- Spaces: new workspaces from templates (Development, Study, Work, Reading, Projects, Personal);
+  save a workspace's tabs as a set, or archive the workspace (its tabs are kept as a set and it
+  closes); search saved sets by name, page title or address; open a set again as a workspace in
+  the profile it was saved from (only its first tab loads, the rest wait asleep); export all
+  spaces and saved sets to a JSON file and import them back as saved sets. Only addresses,
+  titles and pins are kept: cookies and logins stay in the profile's own session.
 - Database schema v4: a table for saved articles, per profile. The database is copied to
   `aether.db.backup-v3` before the upgrade.
 - Database schema v5: bookmark tags and favorites, and a table for saved tab sets. The database
@@ -124,6 +130,7 @@ All notable changes to Aether Browser are listed here. The format follows
   found, out of memory, context too long, token needed, time limit reached.
 
 ### Fixed
+- The profile picked for a workspace in Settings was not saved.
 - A tab playing a video with the sound off could be put to sleep in the background, which
   stopped the video.
 - A reopened closed tab lost its back and forward history.

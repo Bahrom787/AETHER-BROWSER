@@ -131,7 +131,11 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
 
   // ---------------- lifecycle ----------------
 
-  create(options: CreateTabOptions = {}): TabState {
+  /**
+   * `extra` is for the main process only: restoring a saved set opens its background tabs
+   * asleep with their titles, so a set of fifty tabs does not load fifty pages at once.
+   */
+  create(options: CreateTabOptions = {}, extra: { title?: string; sleeping?: boolean } = {}): TabState {
     const workspaceId =
       options.workspaceId && this.model.workspaces.some((w) => w.id === options.workspaceId)
         ? options.workspaceId
@@ -143,13 +147,15 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
       workspaceId,
       profileId: ws?.profileId ?? 'default',
       url,
-      title: url === NEW_TAB_URL ? 'New Tab' : url,
+      title: url === NEW_TAB_URL ? 'New Tab' : (extra.title || url),
       pinned: options.pinned ?? false,
       security: securityOf(url),
     });
     this.model.addTab(tab, options.afterTabId);
     if (options.activate !== false) {
       this.activate(tab.id);
+    } else if (extra.sleeping) {
+      tab.sleeping = true;
     } else {
       // Background tabs start loading right away, like in other browsers.
       this.ensureView(tab);

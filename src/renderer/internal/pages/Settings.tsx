@@ -3,6 +3,7 @@
  * process, so changes apply to all windows and pages at once.
  */
 import {
+  Archive,
   Bot,
   Download,
   Gauge,
@@ -12,6 +13,7 @@ import {
   Palette,
   Puzzle,
   RotateCcw,
+  Save,
   Search,
   Settings as SettingsIcon,
   Shield,
@@ -25,8 +27,9 @@ import { NetworkNote, StartServerSteps, StatusDot, statusText } from '@common/ai
 import { COMMANDS, acceleratorFromInput, formatAccelerator, type CommandId } from '@shared/commands';
 import { UI_MODES, type FullscreenPreset } from '@shared/fullscreen';
 import { effectiveKeybindings, type AiProviderConfig, type AiProviderKind } from '@shared/settings';
+import { SPACE_TEMPLATES } from '@shared/spaces';
 import { BUILT_IN_THEMES } from '@shared/themes';
-import type { PermissionDecision, PermissionRecord } from '@shared/types';
+import type { PermissionDecision, PermissionRecord, TabSet } from '@shared/types';
 import { SEARCH_ENGINES } from '@shared/url';
 import { call, on, platform } from '@common/api';
 import { WORKSPACE_ICONS, NamedIcon } from '@common/Icon';
@@ -342,6 +345,7 @@ function Workspaces() {
   const settings = useCore((s) => s.settings);
   const [newProfile, setNewProfile] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [setsVersion, setSetsVersion] = useState(0);
   if (!snapshot || !settings) return null;
   const themes = [...BUILT_IN_THEMES, ...settings.appearance.customThemes];
   const run = (p: Promise<unknown>) => p.catch((e) => setError(errorText(e)));
@@ -352,9 +356,27 @@ function Workspaces() {
         title="Workspaces"
         description="Each workspace keeps its own tabs, groups, colour, icon and, if you like, theme."
         actions={
-          <button className="ae-btn subtle" onClick={() => void run(call('workspace:create', { name: `Workspace ${snapshot.workspaces.length + 1}`, icon: 'layers', color: COLORS[snapshot.workspaces.length % COLORS.length] }))}>
-            Add workspace
-          </button>
+          <div className="flex gap-2">
+            <select
+              className="ae-input !w-44"
+              aria-label="Add from template"
+              value=""
+              onChange={(e) => {
+                const t = SPACE_TEMPLATES.find((x) => x.id === e.target.value);
+                if (t) void run(call('workspace:create', { name: t.name, icon: t.icon, color: t.color }));
+              }}
+            >
+              <option value="">Add from template…</option>
+              {SPACE_TEMPLATES.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+            <button className="ae-btn subtle" onClick={() => void run(call('workspace:create', { name: `Workspace ${snapshot.workspaces.length + 1}`, icon: 'layers', color: COLORS[snapshot.workspaces.length % COLORS.length] }))}>
+              Add workspace
+            </button>
+          </div>
         }
       >
         {[...snapshot.workspaces]
@@ -389,13 +411,26 @@ function Workspaces() {
                 ))}
               </select>
               <span className="text-xs text-muted">{snapshot.tabs.filter((t) => t.workspaceId === w.id).length} tabs</span>
-              <button className="ae-icon-btn ml-auto" aria-label={`Delete ${w.name}`} disabled={snapshot.workspaces.length <= 1} onClick={() => void run(call('workspace:remove', w.id))}>
+              <button className="ae-icon-btn ml-auto" title="Save these tabs as a set" aria-label={`Save tabs of ${w.name}`} onClick={() => void run(call('spaces:saveTabs', w.id).then(() => setSetsVersion((v) => v + 1)))}>
+                <Save />
+              </button>
+              <button
+                className="ae-icon-btn"
+                title="Archive: keep the tabs as a set and close the workspace"
+                aria-label={`Archive ${w.name}`}
+                disabled={snapshot.workspaces.length <= 1}
+                onClick={() => void run(call('spaces:archive', w.id).then(() => setSetsVersion((v) => v + 1)))}
+              >
+                <Archive />
+              </button>
+              <button className="ae-icon-btn" aria-label={`Delete ${w.name}`} disabled={snapshot.workspaces.length <= 1} onClick={() => void run(call('workspace:remove', w.id))}>
                 <Trash2 />
               </button>
             </div>
           ))}
         <p className="text-xs text-muted mt-3">Changing a workspace’s profile applies to tabs opened afterwards. Tabs that are already open keep their session.</p>
       </Section>
+      <SavedSets version={setsVersion} onError={setError} />
       <Section title="Profiles" description="Profiles keep cookies, logins, cache and site storage completely separate.">
         {snapshot.profiles.map((p) => (
           <div key={p.id} className="flex items-center gap-3 py-3 border-b border-ae-border last:border-0">
@@ -424,6 +459,77 @@ function Workspaces() {
         </div>
       </Section>
     </>
+  );
+}
+
+/** Saved and archived tab sets: search, open again, rename, delete, export and import. */
+function SavedSets({ version, onError }: { version: number; onError: (e: string) => void }) {
+  const snapshot = useCore((s) => s.snapshot);
+  const [query, setQuery] = useState('');
+  const [sets, setSets] = useState<TabSet[]>([]);
+  const [status, setStatus] = useState<string | null>(null);
+  const [reloads, setReloads] = useState(0);
+  useEffect(() => {
+    void call('spaces:list', query).then(setSets);
+  }, [query, version, reloads]);
+  const reload = () => setReloads((n) => n + 1);
+  const run = (p: Promise<unknown>) => p.then(reload).catch((e) => onError(errorText(e)));
+  const profileName = (id: string) => snapshot?.profiles.find((p) => p.id === id)?.name ?? 'Default (profile was deleted)';
+  const importFile = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const n = await call('spaces:import', await file.text());
+      setStatus(n === 1 ? 'Imported 1 space as a saved set.' : `Imported ${n} spaces as saved sets.`);
+      reload();
+    } catch (e) {
+      onError(errorText(e));
+    }
+  };
+  return (
+    <Section
+      title="Saved and archived tabs"
+      description="A saved set keeps the addresses, titles and pins of a workspace’s tabs. Cookies and logins stay in the profile, and a set opens again in the profile it came from."
+      actions={
+        <div className="flex gap-2">
+          <button className="ae-btn subtle" onClick={() => void call('spaces:exportToFile').then((ok) => ok && setStatus('Spaces exported.')).catch((e) => onError(errorText(e)))}>
+            <Download size={14} /> Export
+          </button>
+          <label className="ae-btn subtle cursor-pointer">
+            <Upload size={14} /> Import
+            <input type="file" accept="application/json,.json" className="hidden" data-testid="spaces-import" onChange={(e) => void importFile(e.target.files?.[0]).finally(() => (e.target.value = ''))} />
+          </label>
+        </div>
+      }
+    >
+      {status ? (
+        <div role="status" className="mb-2 text-sm text-muted">
+          {status}
+        </div>
+      ) : null}
+      <input className="ae-input mb-2" type="search" placeholder="Search saved sets by name, page title or address" aria-label="Search saved sets" value={query} onChange={(e) => setQuery(e.target.value)} />
+      {sets.length === 0 ? (
+        <p className="text-sm text-muted py-2">{query ? 'No saved sets match.' : 'Nothing saved yet. Use the save or archive button on a workspace.'}</p>
+      ) : (
+        sets.map((set) => (
+          <div key={set.id} data-testid="saved-set" className="flex flex-wrap items-center gap-3 py-2 border-b border-ae-border last:border-0">
+            <span style={{ color: set.color }}>
+              <NamedIcon name={set.icon} size={16} />
+            </span>
+            <input className="ae-input !w-44" defaultValue={set.name} maxLength={60} aria-label="Set name" onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== set.name && void run(call('spaces:rename', set.id, e.target.value.trim()))} />
+            <span className="text-xs text-muted">
+              {set.tabs.length} {set.tabs.length === 1 ? 'tab' : 'tabs'} · {profileName(set.profileId)} · {new Date(set.createdAt).toLocaleDateString()}
+              {set.archived ? ' · archived' : ''}
+            </span>
+            <button className="ae-btn subtle ml-auto" onClick={() => void run(call('spaces:restore', set.id))}>
+              Open as workspace
+            </button>
+            <button className="ae-icon-btn" aria-label={`Delete saved set ${set.name}`} onClick={() => void run(call('spaces:delete', set.id))}>
+              <Trash2 />
+            </button>
+          </div>
+        ))
+      )}
+    </Section>
   );
 }
 
