@@ -43,24 +43,98 @@ const MIGRATIONS: string[] = [
      data TEXT NOT NULL,
      started_at INTEGER NOT NULL
    );`,
+  // v2: profile isolation. History, address-bar suggestions, site permissions and bookmarks
+  // belong to one profile. Everything recorded before belonged to no profile in particular;
+  // it is kept and given to the default profile, which every older install had.
+  `CREATE TABLE history_v2 (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     profile_id TEXT NOT NULL DEFAULT 'default',
+     url TEXT NOT NULL,
+     title TEXT NOT NULL DEFAULT '',
+     visit_count INTEGER NOT NULL DEFAULT 1,
+     last_visit INTEGER NOT NULL,
+     UNIQUE (profile_id, url)
+   );
+   INSERT INTO history_v2 (id, profile_id, url, title, visit_count, last_visit)
+     SELECT id, 'default', url, title, visit_count, last_visit FROM history;
+   CREATE TABLE visits_v2 (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     history_id INTEGER NOT NULL REFERENCES history_v2(id) ON DELETE CASCADE,
+     visited_at INTEGER NOT NULL
+   );
+   INSERT INTO visits_v2 (id, history_id, visited_at) SELECT id, history_id, visited_at FROM visits WHERE history_id IN (SELECT id FROM history_v2);
+   DROP TABLE visits;
+   DROP TABLE history;
+   ALTER TABLE history_v2 RENAME TO history;
+   ALTER TABLE visits_v2 RENAME TO visits;
+   CREATE INDEX history_profile_last_visit ON history(profile_id, last_visit DESC);
+   CREATE INDEX visits_time ON visits(visited_at DESC);
+   CREATE INDEX visits_history ON visits(history_id);
+
+   CREATE TABLE permissions_v2 (
+     profile_id TEXT NOT NULL DEFAULT 'default',
+     origin TEXT NOT NULL,
+     permission TEXT NOT NULL,
+     decision TEXT NOT NULL CHECK (decision IN ('allow', 'deny', 'ask')),
+     updated_at INTEGER NOT NULL,
+     PRIMARY KEY (profile_id, origin, permission)
+   );
+   INSERT INTO permissions_v2 (profile_id, origin, permission, decision, updated_at)
+     SELECT 'default', origin, permission, decision, updated_at FROM permissions;
+   DROP TABLE permissions;
+   ALTER TABLE permissions_v2 RENAME TO permissions;
+
+   ALTER TABLE bookmarks ADD COLUMN profile_id TEXT;
+   UPDATE bookmarks SET profile_id = 'default' WHERE parent_id IS NOT NULL;
+   CREATE INDEX bookmarks_profile_url ON bookmarks(profile_id, url);`,
 ];
+
+/** Newest schema version this build knows. */
+export const SCHEMA_VERSION = MIGRATIONS.length;
 
 export class AppDatabase {
   readonly db: DatabaseSync;
   private closed = false;
 
-  constructor(path: string) {
+  /** Path of the copy made before the last schema upgrade, if one was made. */
+  backupPath: string | null = null;
+
+  constructor(private readonly path: string) {
     this.db = new DatabaseSync(path);
-    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;');
+    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 3000;');
     this.migrate();
+    this.db.exec('PRAGMA foreign_keys = ON;');
+  }
+
+  get version(): number {
+    return Number((this.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
   }
 
   private migrate(): void {
-    const current = Number((this.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
+    const current = this.version;
+    if (current > MIGRATIONS.length) {
+      // Written by a newer Aether. Do not touch it: an older build could damage it.
+      throw new Error(`The profile database is from a newer version of Aether (schema ${current}).`);
+    }
+    if (current > 0 && current < MIGRATIONS.length && this.path !== ':memory:') {
+      // Keep a copy of the data as it was before the upgrade, next to the database.
+      const target = `${this.path}.backup-v${current}`;
+      try {
+        this.db.exec(`VACUUM INTO '${target.replace(/'/g, "''")}'`);
+        this.backupPath = target;
+      } catch {
+        /* an existing backup from an earlier attempt is kept as it is */
+      }
+    }
+    // Table rebuilds need foreign keys off (SQLite's documented procedure); they are turned on
+    // again after the upgrade and checked before it is committed.
+    this.db.exec('PRAGMA foreign_keys = OFF;');
     for (let version = current; version < MIGRATIONS.length; version++) {
       this.db.exec('BEGIN');
       try {
         this.db.exec(MIGRATIONS[version] as string);
+        const broken = this.db.prepare('PRAGMA foreign_key_check').all();
+        if (broken.length) throw new Error(`Database upgrade left ${broken.length} broken references`);
         this.db.exec(`PRAGMA user_version = ${version + 1}`);
         this.db.exec('COMMIT');
       } catch (error) {

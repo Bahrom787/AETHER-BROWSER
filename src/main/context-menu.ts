@@ -14,7 +14,7 @@ export interface ContextMenuDeps {
   broadcaster: Broadcaster;
   tools: PageTools;
   window: () => BrowserWindow | null;
-  bookmarkToggle: (url: string, title: string) => boolean;
+  bookmarkToggle: (url: string, title: string, tabId: string) => boolean;
 }
 
 function truncate(text: string, max = 28): string {
@@ -99,7 +99,7 @@ export function buildPageMenu(deps: ContextMenuDeps, tabId: string, wc: WebConte
       { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => tabs.forward(tabId) },
       { label: 'Reload', click: () => tabs.reload(tabId, false) },
       { type: 'separator' },
-      { label: 'Bookmark this page', click: () => deps.bookmarkToggle(url, wc.getTitle()) },
+      { label: 'Bookmark this page', click: () => deps.bookmarkToggle(url, wc.getTitle(), tabId) },
       { label: 'Save page as…', click: () => wc.downloadURL(url), enabled: /^https?:/.test(url) },
       { label: 'Print…', click: () => wc.print() },
       { label: 'Take screenshot', click: () => void deps.tools.screenshot(tabId, false).then((r) => r && broadcaster.toUi('notice', { id: `shot-${Date.now()}`, kind: 'success', message: `Screenshot saved to ${r.path}` })) },
@@ -154,7 +154,7 @@ export function showTabMenu(deps: ContextMenuDeps, tabId: string, actions: { new
     {
       label: 'Move to workspace',
       enabled: otherWorkspaces.length > 0,
-      submenu: otherWorkspaces.map((w) => ({ label: w.name, click: () => { tabs.model.moveTab(tabId, Number.MAX_SAFE_INTEGER, w.id); tabs.emit('changed'); } })),
+      submenu: otherWorkspaces.map((w) => ({ label: w.name, click: () => { tabs.move(tabId, Number.MAX_SAFE_INTEGER, w.id); } })),
     },
     { label: 'Put to sleep', enabled: !tab.sleeping, click: () => tabs.sleep(tabId) },
     { type: 'separator' },

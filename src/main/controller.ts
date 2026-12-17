@@ -232,7 +232,7 @@ export class AetherController {
       broadcaster: this.broadcaster,
       tools: this.tools,
       window: () => this.window,
-      bookmarkToggle: (url, title) => this.bookmarks.toggle(url, title),
+      bookmarkToggle: (url, title, tabId) => this.bookmarks.toggle(url, title, this.model.getTab(tabId)?.profileId ?? this.activeProfileId()),
     };
   }
 
@@ -284,6 +284,20 @@ export class AetherController {
     } catch (error) {
       console.error('[session] save failed', error);
     }
+  }
+
+  /** The profile whose data a request may read or change: the requesting tab's, else the active one. */
+  profileFor(sender: { kind: string; contents: WebContents }): string {
+    if (sender.kind === 'internal') {
+      const own = this.model.getTab(this.tabIdOf(sender.contents));
+      if (own) return own.profileId;
+    }
+    return this.activeProfileId();
+  }
+
+  activeProfileId(): string {
+    const ws = this.model.workspaces.find((w) => w.id === this.model.activeWorkspaceId);
+    return this.model.activeTab()?.profileId ?? ws?.profileId ?? DEFAULT_PROFILE.id;
   }
 
   tabIdOf(contents: WebContents): string | null {
@@ -413,7 +427,7 @@ export class AetherController {
       case 'bookmark.toggle': {
         const wc = tabId ? this.tabs.webContentsOf(tabId) : null;
         if (wc) {
-          const added = this.bookmarks.toggle(wc.getURL(), wc.getTitle());
+          const added = this.bookmarks.toggle(wc.getURL(), wc.getTitle(), this.model.getTab(tabId)?.profileId ?? this.activeProfileId());
           this.broadcaster.toUi('notice', { id: randomUUID(), kind: 'success', message: added ? 'Bookmark added' : 'Bookmark removed' });
         }
         break;
@@ -507,7 +521,7 @@ export class AetherController {
 
   // ---------------- omnibox ----------------
 
-  suggest(text: string): SuggestionItem[] {
+  suggest(text: string, profileId = this.activeProfileId()): SuggestionItem[] {
     const query = text.trim();
     if (!query) return [];
     const items: SuggestionItem[] = [];
@@ -524,12 +538,12 @@ export class AetherController {
     for (const { t } of openTabs) items.push({ kind: 'tab', title: t.title, url: t.url, tabId: t.id });
     const lower = query.toLowerCase();
     const marks = this.bookmarks
-      .list()
+      .list(profileId)
       .filter((b) => b.type === 'bookmark' && b.url && (b.title.toLowerCase().includes(lower) || b.url.toLowerCase().includes(lower)))
       .slice(0, 3);
     for (const b of marks) items.push({ kind: 'bookmark', title: b.title, url: b.url as string });
     const seen = new Set(items.map((i) => i.url));
-    for (const h of this.history.suggest(query, 6)) {
+    for (const h of this.history.suggest(query, 6, profileId)) {
       if (seen.has(h.url)) continue;
       seen.add(h.url);
       items.push({ kind: 'history', title: h.title || h.url, url: h.url });
@@ -624,8 +638,7 @@ export class AetherController {
     });
     router.handle('tab:mute', (_s, id, muted) => this.tabs.setMuted(tab(id), bool(muted)));
     router.handle('tab:move', (_s, id, toIndex, workspaceId) => {
-      this.model.moveTab(tab(id), num(toIndex, 0, 100_000), workspaceId === undefined ? undefined : str(workspaceId, 64));
-      this.scheduleState();
+      this.tabs.move(tab(id), num(toIndex, 0, 100_000), workspaceId === undefined ? undefined : str(workspaceId, 64));
     });
     router.handle('tab:reopenClosed', () => this.tabs.reopenClosed());
     router.handle('tab:setGroup', (_s, id, groupId) => {
@@ -821,35 +834,48 @@ export class AetherController {
     );
     router.handle('ui:reveal', (_s, revealed) => this.fullscreen.setRevealed(bool(revealed)));
 
-    router.handle('omnibox:suggest', (_s, text) => this.suggest(str(text, 2048)));
+    const pf = (sender: { kind: string; contents: WebContents }) => this.profileFor(sender);
+    router.handle('omnibox:suggest', (s, text) => this.suggest(str(text, 2048), pf(s)));
 
-    router.handle('history:query', (_s, text, limit, offset) => this.history.query(str(text, 500), num(limit, 1, 500), num(offset, 0, 1e7)));
-    router.handle('history:recent', (_s, limit) => this.history.recent(num(limit, 1, 200)));
-    router.handle('history:topSites', (_s, limit) => this.history.topSites(num(limit, 1, 50)));
-    router.handle('history:delete', (_s, id) => this.history.delete(num(id, 0)));
-    router.handle('history:clear', (_s, since) => this.history.clear(since === null ? null : num(since, 0)));
-
-    router.handle('bookmarks:list', () => this.bookmarks.list());
-    router.handle('bookmarks:add', (_s, data) =>
-      this.bookmarks.add({
-        parentId: data.parentId === null ? null : str(data.parentId, 64),
-        title: str(data.title, 500),
-        url: data.url === null ? null : str(data.url, 32_768),
-        type: oneOf(data.type, ['folder', 'bookmark'] as const),
+    router.handle('history:query', (s, text, limit, offset, range) =>
+      this.history.query(str(text, 500), num(limit, 1, 500), num(offset, 0, 1e7), pf(s), {
+        from: range?.from == null ? null : num(range.from, 0),
+        to: range?.to == null ? null : num(range.to, 0),
       }),
     );
-    router.handle('bookmarks:update', (_s, id, patch) =>
-      this.bookmarks.update(str(id, 64), {
-        ...(patch.title !== undefined ? { title: str(patch.title, 500) } : {}),
-        ...(patch.url !== undefined ? { url: patch.url === null ? null : str(patch.url, 32_768) } : {}),
-      }),
+    router.handle('history:recent', (s, limit) => this.history.recent(num(limit, 1, 200), pf(s)));
+    router.handle('history:topSites', (s, limit) => this.history.topSites(num(limit, 1, 50), pf(s)));
+    router.handle('history:delete', (s, id) => this.history.delete(num(id, 0), pf(s)));
+    router.handle('history:clear', (s, since) => this.history.clear(since === null ? null : num(since, 0), pf(s)));
+
+    router.handle('bookmarks:list', (s) => this.bookmarks.list(pf(s)));
+    router.handle('bookmarks:add', (s, data) =>
+      this.bookmarks.add(
+        {
+          parentId: data.parentId === null ? null : str(data.parentId, 64),
+          title: str(data.title, 500),
+          url: data.url === null ? null : str(data.url, 32_768),
+          type: oneOf(data.type, ['folder', 'bookmark'] as const),
+        },
+        pf(s),
+      ),
     );
-    router.handle('bookmarks:remove', (_s, id) => this.bookmarks.remove(str(id, 64)));
-    router.handle('bookmarks:move', (_s, id, parentId, position) =>
-      this.bookmarks.move(str(id, 64), parentId === null ? null : str(parentId, 64), num(position, 0, 1e6)),
+    router.handle('bookmarks:update', (s, id, patch) =>
+      this.bookmarks.update(
+        str(id, 64),
+        {
+          ...(patch.title !== undefined ? { title: str(patch.title, 500) } : {}),
+          ...(patch.url !== undefined ? { url: patch.url === null ? null : str(patch.url, 32_768) } : {}),
+        },
+        pf(s),
+      ),
     );
-    router.handle('bookmarks:findByUrl', (_s, url) => this.bookmarks.findByUrl(str(url, 32_768)));
-    router.handle('bookmarks:toggle', (_s, url, title) => this.bookmarks.toggle(str(url, 32_768), str(title, 500)));
+    router.handle('bookmarks:remove', (s, id) => this.bookmarks.remove(str(id, 64), pf(s)));
+    router.handle('bookmarks:move', (s, id, parentId, position) =>
+      this.bookmarks.move(str(id, 64), parentId === null ? null : str(parentId, 64), num(position, 0, 1e6), pf(s)),
+    );
+    router.handle('bookmarks:findByUrl', (s, url) => this.bookmarks.findByUrl(str(url, 32_768), pf(s)));
+    router.handle('bookmarks:toggle', (s, url, title) => this.bookmarks.toggle(str(url, 32_768), str(title, 500), pf(s)));
 
     router.handle('downloads:list', () => this.downloads.list());
     router.handle('downloads:action', (_s, id, action) =>
@@ -860,11 +886,11 @@ export class AetherController {
     router.handle('permissions:respond', (_s, id, decision, remember) =>
       this.permissions.respond(str(id, 64), oneOf(decision, ['allow', 'deny'] as const), bool(remember)),
     );
-    router.handle('permissions:list', () => this.permissionStore.list());
-    router.handle('permissions:set', (_s, origin, permission, decision) =>
-      this.permissionStore.set(str(origin, 2048), str(permission, 64), oneOf(decision, ['allow', 'deny', 'ask'] as const)),
+    router.handle('permissions:list', (s) => this.permissionStore.list(pf(s)));
+    router.handle('permissions:set', (s, origin, permission, decision) =>
+      this.permissionStore.set(str(origin, 2048), str(permission, 64), oneOf(decision, ['allow', 'deny', 'ask'] as const), pf(s)),
     );
-    router.handle('permissions:clear', (_s, origin) => this.permissionStore.clear(origin === null ? null : str(origin, 2048)));
+    router.handle('permissions:clear', (s, origin) => this.permissionStore.clear(origin === null ? null : str(origin, 2048), pf(s)));
 
     router.handle('site:cookies', async (_s, profileId, url) => {
       const cookies = await this.sessions.get(str(profileId, 64)).cookies.get(url ? { url: str(url, 32_768) } : {});
@@ -1002,7 +1028,7 @@ export class AetherController {
     this.fullscreen.dispose();
     this.extensionPanel.destroy();
     if (this.settings.get().privacy.clearOnExit) {
-      this.history.clear(null);
+      this.history.clear(null, null);
       await Promise.all(this.sessions.all().map((ses) => ses.clearStorageData().then(() => ses.clearCache()).catch(() => undefined)));
     }
   }

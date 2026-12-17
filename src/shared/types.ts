@@ -8,7 +8,7 @@ export type WorkspaceId = string;
 export type ProfileId = string;
 export type GroupId = string;
 
-export type SecurityState = 'secure' | 'insecure' | 'internal' | 'file' | 'error';
+export type SecurityState = 'secure' | 'insecure' | 'local' | 'internal' | 'file' | 'error';
 
 export interface FindResult {
   activeMatchOrdinal: number;

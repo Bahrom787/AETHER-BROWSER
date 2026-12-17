@@ -15,6 +15,8 @@ export interface ClosedTab {
   groupId: string | null;
   history: { url: string; title: string }[];
   historyIndex: number;
+  muted?: boolean;
+  zoom?: number;
 }
 
 export interface PersistedState {
@@ -22,7 +24,8 @@ export interface PersistedState {
   workspaces: Workspace[];
   profiles: Profile[];
   groups: TabGroup[];
-  tabs: Pick<TabState, 'id' | 'workspaceId' | 'url' | 'title' | 'favicon' | 'pinned' | 'groupId' | 'zoom' | 'createdAt' | 'lastActiveAt'>[];
+  tabs: (Pick<TabState, 'id' | 'workspaceId' | 'url' | 'title' | 'favicon' | 'pinned' | 'groupId' | 'zoom' | 'createdAt' | 'lastActiveAt'> &
+    Partial<Pick<TabState, 'muted' | 'profileId'>>)[];
   tabHistory: Record<string, { entries: { url: string; title: string }[]; index: number }>;
   splits: SplitLayout[];
   activeWorkspaceId: string;
@@ -200,6 +203,8 @@ export class BrowserModel {
         groupId: tab.groupId,
         history: history?.entries ?? [],
         historyIndex: history?.index ?? 0,
+        muted: tab.muted,
+        zoom: tab.zoom,
       });
       if (this.closed.length > MAX_CLOSED) this.closed.shift();
     }
@@ -414,6 +419,8 @@ export class BrowserModel {
         pinned: t.pinned,
         groupId: t.groupId,
         zoom: t.zoom,
+        muted: t.muted,
+        profileId: t.profileId,
         createdAt: t.createdAt,
         lastActiveAt: t.lastActiveAt,
       })),
@@ -443,8 +450,9 @@ export class BrowserModel {
     this.tabs = (state.tabs ?? [])
       .filter((t) => wsIds.has(t.workspaceId))
       .map((t) => {
+        // A tab always uses its workspace's profile (TabManager.rebindProfile keeps it so).
         const ws = this.workspaces.find((w) => w.id === t.workspaceId) as Workspace;
-        return newTabState({ ...t, profileId: ws.profileId, sleeping: true, security: 'internal' });
+        return newTabState({ ...t, muted: t.muted === true, profileId: ws.profileId, sleeping: true, security: 'internal' });
       });
     const tabIds = new Set(this.tabs.map((t) => t.id));
     for (const tab of this.tabs) if (tab.groupId && !this.groups.some((g) => g.id === tab.groupId)) tab.groupId = null;

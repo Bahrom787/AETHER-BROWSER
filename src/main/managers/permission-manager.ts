@@ -29,6 +29,7 @@ const ASKABLE = new Set([
 
 interface Pending {
   prompt: PermissionPrompt;
+  profileId: string;
   resolve: (granted: boolean) => void;
   timer: NodeJS.Timeout;
 }
@@ -48,11 +49,12 @@ export class PermissionManager {
     return permission;
   }
 
-  install(session: Session): void {
+  /** Installs the handlers on one profile's session; decisions are stored for that profile. */
+  install(session: Session, profileId = 'default'): void {
     session.setPermissionRequestHandler((contents, permission, callback, details) => {
       const requestingUrl = (details as { requestingUrl?: string }).requestingUrl ?? contents?.getURL() ?? '';
       const mediaTypes = ((details as { mediaTypes?: string[] }).mediaTypes ?? []).filter(Boolean);
-      void this.decide(contents, permission, requestingUrl, mediaTypes, (details as { externalURL?: string }).externalURL).then(callback);
+      void this.decide(profileId, contents, permission, requestingUrl, mediaTypes, (details as { externalURL?: string }).externalURL).then(callback);
     });
 
     session.setPermissionCheckHandler((_contents, permission, requestingOrigin) => {
@@ -60,9 +62,9 @@ export class PermissionManager {
       const origin = originOf(requestingOrigin);
       if (!origin) return false;
       if (permission === 'media') {
-        return this.store.get(origin, 'media:audio+video') === 'allow';
+        return this.store.get(origin, 'media:audio+video', profileId) === 'allow';
       }
-      return this.store.get(origin, permission) === 'allow';
+      return this.store.get(origin, permission, profileId) === 'allow';
     });
 
     // Screen sharing needs an explicit source. We ask first, then share the primary screen
@@ -71,7 +73,7 @@ export class PermissionManager {
       (request, callback) => {
         const contents = request.frame ? (request.frame as unknown as { top?: { url?: string } }) : null;
         const url = request.securityOrigin || contents?.top?.url || '';
-        void this.decide(null, 'display-capture', url, ['screen']).then(async (granted) => {
+        void this.decide(profileId, null, 'display-capture', url, ['screen']).then(async (granted) => {
           if (!granted) return callback({});
           const sources = await desktopCapturer.getSources({ types: ['screen'] });
           const first = sources[0];
@@ -83,6 +85,7 @@ export class PermissionManager {
   }
 
   private async decide(
+    profileId: string,
     contents: WebContents | null,
     permission: string,
     requestingUrl: string,
@@ -99,7 +102,7 @@ export class PermissionManager {
       return false;
     }
     const key = PermissionManager.key(permission, mediaTypes);
-    const stored = this.store.get(origin, key);
+    const stored = this.store.get(origin, key, profileId);
     if (stored === 'allow') return true;
     if (stored === 'deny') return false;
 
@@ -112,7 +115,7 @@ export class PermissionManager {
     };
     return new Promise<boolean>((resolve) => {
       const timer = setTimeout(() => this.resolve(prompt.id, false, false), 60_000);
-      this.pending.set(prompt.id, { prompt, resolve, timer });
+      this.pending.set(prompt.id, { prompt, profileId, resolve, timer });
       this.broadcaster.toUi('permission:prompt', prompt);
     });
   }
@@ -128,7 +131,7 @@ export class PermissionManager {
     clearTimeout(entry.timer);
     if (remember) {
       const base = entry.prompt.permission.startsWith('openExternal:') ? entry.prompt.permission : entry.prompt.permission;
-      this.store.set(entry.prompt.origin, PermissionManager.key(base, entry.prompt.mediaTypes), granted ? 'allow' : 'deny');
+      this.store.set(entry.prompt.origin, PermissionManager.key(base, entry.prompt.mediaTypes), granted ? 'allow' : 'deny', entry.profileId);
     }
     entry.resolve(granted);
     this.broadcaster.toUi('permission:resolved', promptId);

@@ -77,3 +77,43 @@ describe('aether:// file serving', () => {
     expect(safeJoin('/srv/app', '%E0%A4%A')).toBeNull();
   });
 });
+
+describe('connection security indicator', () => {
+  it('only calls HTTPS secure and keeps plain HTTP to this computer apart', async () => {
+    const { securityOf, isLoopbackHost } = await import('../../src/main/managers/tab-manager');
+    expect(securityOf('https://example.com/')).toBe('secure');
+    expect(securityOf('http://example.com/')).toBe('insecure');
+    // Before: anything starting with http://localhost was shown as secure, even look-alikes.
+    expect(securityOf('http://localhost.evil.example/')).toBe('insecure');
+    expect(securityOf('http://127.0.0.1.nip.io/')).toBe('insecure');
+    expect(securityOf('http://localhost:5173/')).toBe('local');
+    expect(securityOf('http://127.0.0.1:1234/v1')).toBe('local');
+    expect(securityOf('http://[::1]:3000/')).toBe('local');
+    expect(securityOf('http://app.localhost/')).toBe('local');
+    expect(securityOf('file:///tmp/a.html')).toBe('file');
+    expect(securityOf('aether://settings/')).toBe('internal');
+    expect(securityOf('about:blank')).toBe('internal');
+    expect(securityOf('not a url')).toBe('insecure');
+    expect(securityOf('ftp://files.example/')).toBe('insecure');
+    expect(isLoopbackHost('127.10.0.1')).toBe(true);
+    expect(isLoopbackHost('128.0.0.1')).toBe(false);
+  });
+  it('keeps the failure state on the error page that explains it', async () => {
+    const { securityAfterNavigation } = await import('../../src/main/managers/tab-manager');
+    expect(securityAfterNavigation('aether://error/?code=-202', 'error', true)).toBe('error');
+    expect(securityAfterNavigation('aether://error/?code=-105', 'insecure', true)).toBe('insecure');
+    expect(securityAfterNavigation('https://ok.example/', 'error', false)).toBe('secure');
+  });
+});
+
+describe('TLS failures', () => {
+  it('marks certificate and handshake errors, not ordinary network errors', async () => {
+    const { isTlsError } = await import('../../src/main/managers/tab-manager');
+    expect(isTlsError(-202)).toBe(true); // ERR_CERT_AUTHORITY_INVALID
+    expect(isTlsError(-201)).toBe(true); // ERR_CERT_DATE_INVALID
+    expect(isTlsError(-107)).toBe(true); // ERR_SSL_PROTOCOL_ERROR
+    expect(isTlsError(-113)).toBe(true); // ERR_SSL_VERSION_OR_CIPHER_MISMATCH
+    expect(isTlsError(-105)).toBe(false); // ERR_NAME_NOT_RESOLVED
+    expect(isTlsError(-102)).toBe(false); // ERR_CONNECTION_REFUSED
+  });
+});

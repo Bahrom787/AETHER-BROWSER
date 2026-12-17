@@ -45,7 +45,7 @@ export class SessionManager {
     const existing = this.configured.get(profileId);
     if (existing) return existing;
     const ses = session.fromPartition(partitionFor(profileId), { cache: true });
-    this.configure(ses);
+    this.configure(ses, profileId);
     this.configured.set(profileId, ses);
     for (const listener of this.onSessionCreated) listener(ses, profileId);
     return ses;
@@ -55,9 +55,15 @@ export class SessionManager {
     return [...this.configured.values()];
   }
 
-  private configure(ses: Session): void {
+  /** Which profile a session belongs to, or null for sessions Aether did not create. */
+  profileOf(ses: Session): string | null {
+    for (const [id, s] of this.configured) if (s === ses) return id;
+    return null;
+  }
+
+  private configure(ses: Session, profileId: string): void {
     installProtocol(ses);
-    this.permissions.install(ses);
+    this.permissions.install(ses, profileId);
     this.downloads.install(ses);
     ses.setUserAgent(cleanUserAgent(ses.getUserAgent()));
 

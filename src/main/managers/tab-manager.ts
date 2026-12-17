@@ -24,19 +24,61 @@ export interface TabManagerEvents {
 
 const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5];
 const NET_ABORTED = -3;
+/** Chromium net errors about TLS outside the certificate range (-200…-299). */
+const TLS_ERRORS = new Set([-107, -113, -117, -123, -125, -126, -128, -129, -134, -141, -148, -159, -167, -172]);
+
+export function isTlsError(code: number): boolean {
+  return (code <= -200 && code > -300) || TLS_ERRORS.has(code);
+}
 
 export function nextZoom(current: number, direction: 'in' | 'out'): number {
   if (direction === 'in') return ZOOM_STEPS.find((z) => z > current + 0.001) ?? (ZOOM_STEPS[ZOOM_STEPS.length - 1] as number);
   return [...ZOOM_STEPS].reverse().find((z) => z < current - 0.001) ?? (ZOOM_STEPS[0] as number);
 }
 
+/**
+ * What the address bar shows for a URL. HTTPS pages only reach a tab after Chromium accepted
+ * their certificate (Aether never overrides certificate errors), so "secure" is earned.
+ * Plain HTTP to this computer is "local": not encrypted, but it never leaves the machine.
+ */
 export function securityOf(url: string): TabState['security'] {
-  if (url.startsWith('https://')) return 'secure';
-  if (url.startsWith('http://')) {
-    return /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?/.test(url) ? 'secure' : 'insecure';
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return 'insecure';
   }
-  if (url.startsWith('file://')) return 'file';
-  return 'internal';
+  switch (parsed.protocol) {
+    case 'https:':
+      return 'secure';
+    case 'http:':
+      return isLoopbackHost(parsed.hostname) ? 'local' : 'insecure';
+    case 'file:':
+      return 'file';
+    case 'aether:':
+      return 'internal';
+    case 'about:':
+      return url === 'about:blank' ? 'internal' : 'insecure';
+    case 'view-source:':
+    case 'chrome:':
+    case 'devtools:':
+      return 'internal';
+    default:
+      return 'insecure';
+  }
+}
+
+export function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return host === 'localhost' || host.endsWith('.localhost') || host === '[::1]' || /^127(\.\d{1,3}){3}$/.test(host);
+}
+
+type NavHistory = { entries: { url: string; title: string }[]; index: number };
+
+/** Security state after a navigation: an error page keeps the state of the failure it reports. */
+export function securityAfterNavigation(url: string, previous: TabState['security'], hasError: boolean): TabState['security'] {
+  if (url.startsWith('aether://error') && hasError) return previous;
+  return securityOf(url);
 }
 
 export class TabManager extends EventEmitter<TabManagerEvents> {
@@ -46,7 +88,15 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
   private closing = new Set<string>();
   private overlayOpen = false;
   /** History to restore when a sleeping tab wakes up. */
-  private pendingHistory = new Map<string, { entries: { url: string; title: string }[]; index: number }>();
+  private pendingHistory = new Map<string, NavHistory>();
+  /**
+   * The last known back/forward list of every live page, refreshed on each navigation. Once a
+   * WebContents is destroyed its history can no longer be read, so closing, sleeping and
+   * crash recovery rely on this copy.
+   */
+  private lastHistory = new Map<string, NavHistory>();
+  /** Tabs with an "is not responding" dialog on screen, so a hung page shows only one. */
+  private unresponsive = new Set<string>();
 
   constructor(
     readonly model: BrowserModel,
@@ -138,13 +188,16 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     view.setVisible(false);
     this.views.set(tab.id, view);
     this.window?.contentView.addChildView(view);
-    this.wire(tab.id, view.webContents);
+    this.wire(tab.id, view);
+    // A new WebContents starts unmuted; carry the tab's choice over (waking up, crash recovery).
+    if (tab.muted) view.webContents.setAudioMuted(true);
 
     tab.sleeping = false;
     tab.crashed = false;
     const pending = this.pendingHistory.get(tab.id);
     this.pendingHistory.delete(tab.id);
     if (pending && pending.entries.length > 0) {
+      this.lastHistory.set(tab.id, pending);
       void view.webContents.navigationHistory
         .restore({ entries: pending.entries, index: Math.min(pending.index, pending.entries.length - 1) })
         .catch(() => undefined);
@@ -156,7 +209,8 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     return view;
   }
 
-  private wire(tabId: string, wc: WebContents): void {
+  private wire(tabId: string, view: WebContentsView): void {
+    const wc = view.webContents;
     const update = (patch: Partial<TabState>) => {
       const tab = this.model.getTab(tabId);
       if (!tab) return;
@@ -167,6 +221,13 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
       canGoBack: wc.navigationHistory.canGoBack(),
       canGoForward: wc.navigationHistory.canGoForward(),
     });
+    const remember = () => {
+      // Only the current view of the tab may update its history (an old view can still be
+      // shutting down after crash recovery).
+      if (this.views.get(tabId) !== view || wc.isDestroyed()) return;
+      const history = readHistory(wc);
+      if (history.entries.length) this.lastHistory.set(tabId, history);
+    };
 
     wc.setWindowOpenHandler((details) => {
       if (!isAllowedTabUrl(details.url) || details.url.startsWith('aether://')) return { action: 'deny' };
@@ -209,20 +270,31 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     });
 
     wc.on('did-start-loading', () => update({ loading: true }));
-    wc.on('did-stop-loading', () => update({ loading: false, ...navState() }));
+    wc.on('did-stop-loading', () => {
+      remember();
+      update({ loading: false, ...navState() });
+    });
     wc.on('did-navigate', (_e, url) => {
-      update({ url, security: securityOf(url), error: url.startsWith('aether://error') ? this.model.getTab(tabId)?.error ?? null : null, find: null, ...navState() });
-      this.history.recordVisit(url, wc.getTitle());
+      const tab = this.model.getTab(tabId);
+      const onErrorPage = url.startsWith('aether://error');
+      const error = onErrorPage ? tab?.error ?? null : null;
+      remember();
+      update({ url, security: securityAfterNavigation(url, tab?.security ?? 'internal', !!error), error, find: null, ...navState() });
+      // Chromium keeps zoom per site; reflect what the page really uses now.
+      if (tab) tab.zoom = Math.round(wc.getZoomFactor() * 100) / 100;
+      this.history.recordVisit(url, wc.getTitle(), tab?.profileId);
       this.emit('navigated', tabId, url);
     });
     wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
       if (!isMainFrame) return;
+      remember();
       update({ url, ...navState() });
-      this.history.recordVisit(url, wc.getTitle());
+      this.history.recordVisit(url, wc.getTitle(), this.model.getTab(tabId)?.profileId);
     });
     wc.on('page-title-updated', (_e, title) => {
+      remember();
       update({ title });
-      this.history.updateTitle(wc.getURL(), title);
+      this.history.updateTitle(wc.getURL(), title, this.model.getTab(tabId)?.profileId);
     });
     wc.on('page-favicon-updated', (_e, favicons) => {
       const icon = favicons.find((f) => /^(https?:|data:image\/)/.test(f)) ?? null;
@@ -235,17 +307,19 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     wc.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
       debugLog('fail', tabId, code, description, url, isMainFrame);
       if (!isMainFrame || code === NET_ABORTED) return;
-      update({ loading: false, error: { code, description, url }, security: code <= -200 && code > -300 ? 'error' : securityOf(url) });
+      update({ loading: false, error: { code, description, url }, security: isTlsError(code) ? 'error' : securityOf(url) });
       const params = new URLSearchParams({ code: String(code), description, url });
       void wc.loadURL(`aether://error/?${params.toString()}`).catch(() => undefined);
     });
     wc.on('render-process-gone', (_e, details) => {
-      if (details.reason === 'clean-exit') return;
-      update({ crashed: true, loading: false });
+      if (details.reason === 'clean-exit' || this.views.get(tabId) !== view) return;
+      update({ crashed: true, loading: false, audible: false });
     });
+    wc.on('responsive', () => this.unresponsive.delete(tabId));
     wc.on('unresponsive', () => {
       const win = this.window;
-      if (!win) return;
+      if (!win || this.unresponsive.has(tabId)) return;
+      this.unresponsive.add(tabId);
       const tab = this.model.getTab(tabId);
       void dialog
         .showMessageBox(win, {
@@ -257,6 +331,7 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
           defaultId: 0,
         })
         .then(({ response }) => {
+          this.unresponsive.delete(tabId);
           if (response === 1) this.forceClose(tabId);
         });
     });
@@ -300,40 +375,50 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
       if (choice === 0) event.preventDefault();
       else this.closing.delete(tabId);
     });
-    wc.once('destroyed', () => this.onDestroyed(tabId));
+    wc.once('destroyed', () => this.onDestroyed(tabId, view));
   }
 
-  private onDestroyed(tabId: string): void {
-    const view = this.views.get(tabId);
+  private onDestroyed(tabId: string, view: WebContentsView): void {
+    if (this.window && !this.window.isDestroyed()) this.window.contentView.removeChildView(view);
+    // A view replaced by a newer one (crash recovery, reload of a sleeping tab) says nothing
+    // about the tab any more: ignore it so the new page keeps running.
+    if (this.views.get(tabId) !== view) return;
     this.views.delete(tabId);
-    if (view && this.window && !this.window.isDestroyed()) this.window.contentView.removeChildView(view);
+    this.unresponsive.delete(tabId);
     if (this.closing.has(tabId)) {
       this.closing.delete(tabId);
       this.finalizeClose(tabId);
-    } else {
-      const tab = this.model.getTab(tabId);
-      if (tab) {
-        tab.sleeping = true;
-        tab.loading = false;
-        tab.audible = false;
-      }
-      this.changed();
+      return;
     }
+    const tab = this.model.getTab(tabId);
+    if (!tab) {
+      // Closed together with its workspace: nothing left to keep.
+      this.lastHistory.delete(tabId);
+      this.pendingHistory.delete(tabId);
+      this.placements.delete(tabId);
+      return;
+    }
+    // Asleep: keep the back/forward list so the page comes back where it was.
+    const history = this.lastHistory.get(tabId);
+    if (history) this.pendingHistory.set(tabId, history);
+    tab.sleeping = true;
+    tab.loading = false;
+    tab.audible = false;
+    // The user switched to the tab while it was going to sleep: wake it straight away.
+    if (this.model.visibleTabIds().includes(tabId)) this.ensureView(tab);
+    this.changed();
   }
 
-  private snapshotHistory(tabId: string): { entries: { url: string; title: string }[]; index: number } | null {
+  private snapshotHistory(tabId: string): NavHistory | null {
     const view = this.views.get(tabId);
     if (view && !view.webContents.isDestroyed()) {
-      const entries = view.webContents.navigationHistory
-        .getAllEntries()
-        .filter((e) => isAllowedTabUrl(e.url))
-        .map((e) => ({ url: e.url, title: e.title }));
-      return { entries, index: Math.max(0, view.webContents.navigationHistory.getActiveIndex()) };
+      const live = readHistory(view.webContents);
+      if (live.entries.length) return live;
     }
-    return this.pendingHistory.get(tabId) ?? null;
+    return this.pendingHistory.get(tabId) ?? this.lastHistory.get(tabId) ?? null;
   }
 
-  historyOf(tabId: string): { entries: { url: string; title: string }[]; index: number } | null {
+  historyOf(tabId: string): NavHistory | null {
     return this.snapshotHistory(tabId);
   }
 
@@ -345,6 +430,8 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
       this.finalizeClose(tabId);
       return;
     }
+    const history = this.snapshotHistory(tabId);
+    if (history) this.lastHistory.set(tabId, history);
     this.closing.add(tabId);
     // Gives the page a chance to warn about unsaved changes (beforeunload).
     view.webContents.close({ waitForBeforeUnload: true });
@@ -362,6 +449,8 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     if (!tab) return;
     const history = this.snapshotHistory(tabId) ?? undefined;
     this.pendingHistory.delete(tabId);
+    this.lastHistory.delete(tabId);
+    this.unresponsive.delete(tabId);
     const wsId = tab.workspaceId;
     const nextActive = this.model.removeTab(tabId, history);
     this.placements.delete(tabId);
@@ -381,6 +470,8 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
       url: entry.url,
       title: entry.title,
       pinned: entry.pinned,
+      muted: entry.muted ?? false,
+      zoom: entry.zoom ?? 1,
       security: securityOf(entry.url),
     });
     this.model.addTab(tab);
@@ -399,9 +490,44 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     if (tab.audible || view.webContents.isCurrentlyAudible() || view.webContents.isDevToolsOpened()) return false;
     if (this.model.visibleTabIds().includes(tabId)) return false;
     const history = this.snapshotHistory(tabId);
-    if (history) this.pendingHistory.set(tabId, history);
+    if (history) this.lastHistory.set(tabId, history);
     // waitForBeforeUnload: pages with unsaved changes cancel the close and stay awake.
     view.webContents.close({ waitForBeforeUnload: true });
+    return true;
+  }
+
+  /**
+   * Moves a tab, possibly into another workspace. When that workspace uses another profile,
+   * the page is reopened in the new profile's Chromium session (with its back/forward list),
+   * so cookies and storage of the two profiles never mix in one tab. Returns true when the
+   * profile changed.
+   */
+  move(tabId: string, toIndex: number, workspaceId?: string): boolean {
+    this.model.moveTab(tabId, toIndex, workspaceId);
+    const changed = this.rebindProfile(tabId);
+    this.changed();
+    return changed;
+  }
+
+  private rebindProfile(tabId: string): boolean {
+    const tab = this.model.getTab(tabId);
+    if (!tab) return false;
+    const ws = this.model.workspaces.find((w) => w.id === tab.workspaceId);
+    const target = ws?.profileId ?? tab.profileId;
+    if (target === tab.profileId) return false;
+    const history = this.snapshotHistory(tabId);
+    const view = this.views.get(tabId);
+    if (view) {
+      this.views.delete(tabId);
+      this.window?.contentView.removeChildView(view);
+      if (!view.webContents.isDestroyed()) view.webContents.close();
+    }
+    tab.profileId = target;
+    tab.sleeping = true;
+    tab.loading = false;
+    tab.audible = false;
+    if (history?.entries.length) this.pendingHistory.set(tabId, history);
+    if (this.model.visibleTabIds().includes(tabId)) this.ensureView(tab);
     return true;
   }
 
@@ -424,6 +550,8 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
       title: tab.title,
       favicon: tab.favicon,
       security: tab.security,
+      muted: tab.muted,
+      zoom: tab.zoom,
     });
     this.model.addTab(copy, tabId);
     if (history) this.pendingHistory.set(copy.id, history);
@@ -479,12 +607,15 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     if (!tab) return;
     const wc = this.webContentsOf(tabId);
     if (!wc || tab.crashed) {
-      // Crashed or sleeping tabs are recreated.
+      // Crashed or sleeping tabs are recreated with their back/forward list.
+      const history = this.snapshotHistory(tabId);
+      if (history?.entries.length) this.pendingHistory.set(tabId, history);
       const view = this.views.get(tabId);
-      if (view && !view.webContents.isDestroyed()) {
+      if (view) {
+        // Forget the old view first: its 'destroyed' event must not touch the new one.
         this.views.delete(tabId);
         this.window?.contentView.removeChildView(view);
-        view.webContents.close();
+        if (!view.webContents.isDestroyed()) view.webContents.close();
       }
       tab.crashed = false;
       this.ensureView(tab);
@@ -584,11 +715,37 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
   }
 
   destroyAll(): void {
-    for (const view of this.views.values()) {
+    const views = [...this.views.values()];
+    this.views.clear();
+    for (const view of views) {
       if (!view.webContents.isDestroyed()) view.webContents.close();
     }
-    this.views.clear();
+    this.lastHistory.clear();
+    this.pendingHistory.clear();
   }
+
+  /** For diagnostics and tests: how many maps still hold state for tabs that no longer exist. */
+  leakedEntries(): number {
+    const ids = new Set(this.model.tabs.map((t) => t.id));
+    let leaked = 0;
+    for (const map of [this.views, this.placements, this.pendingHistory, this.lastHistory]) {
+      for (const id of map.keys()) if (!ids.has(id)) leaked++;
+    }
+    return leaked;
+  }
+}
+
+function readHistory(wc: WebContents): NavHistory {
+  const all = wc.navigationHistory.getAllEntries();
+  const active = wc.navigationHistory.getActiveIndex();
+  const entries: NavHistory['entries'] = [];
+  let index = 0;
+  all.forEach((e, i) => {
+    if (!isAllowedTabUrl(e.url)) return;
+    if (i <= active) index = entries.length;
+    entries.push({ url: e.url, title: e.title });
+  });
+  return { entries, index };
 }
 
 function roundRect(r: Rect): Rect {

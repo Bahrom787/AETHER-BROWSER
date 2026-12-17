@@ -25,6 +25,13 @@ const toNode = (r: Row): BookmarkNode => ({
 export const BOOKMARKS_BAR_ID = 'bar';
 export const OTHER_BOOKMARKS_ID = 'other';
 
+const isRoot = (id: string) => id === BOOKMARKS_BAR_ID || id === OTHER_BOOKMARKS_ID;
+
+/**
+ * Bookmarks of every profile live in one table. The two root folders are shared names
+ * ("Bookmarks bar", "Other bookmarks"); everything inside them belongs to one profile, and
+ * each method only sees and changes the profile it is given.
+ */
 export class BookmarkManager {
   constructor(private readonly db: AppDatabase) {
     this.ensureRoots();
@@ -46,31 +53,35 @@ export class BookmarkManager {
     }
   }
 
-  list(): BookmarkNode[] {
-    return this.db.all<Row>('SELECT * FROM bookmarks ORDER BY parent_id, position').map(toNode);
+  list(profileId = 'default'): BookmarkNode[] {
+    return this.db
+      .all<Row>('SELECT * FROM bookmarks WHERE parent_id IS NULL OR profile_id = ? ORDER BY parent_id, position', profileId)
+      .map(toNode);
   }
 
-  get(id: string): BookmarkNode | null {
-    const row = this.db.get<Row>('SELECT * FROM bookmarks WHERE id = ?', id);
+  get(id: string, profileId = 'default'): BookmarkNode | null {
+    const row = this.db.get<Row>('SELECT * FROM bookmarks WHERE id = ? AND (parent_id IS NULL OR profile_id = ?)', id, profileId);
     return row ? toNode(row) : null;
   }
 
-  findByUrl(url: string): BookmarkNode | null {
-    const row = this.db.get<Row>("SELECT * FROM bookmarks WHERE url = ? AND type = 'bookmark' LIMIT 1", url);
+  findByUrl(url: string, profileId = 'default'): BookmarkNode | null {
+    const row = this.db.get<Row>("SELECT * FROM bookmarks WHERE url = ? AND type = 'bookmark' AND profile_id = ? LIMIT 1", url, profileId);
     return row ? toNode(row) : null;
   }
 
-  add(data: { parentId: string | null; title: string; url: string | null; type: 'folder' | 'bookmark' }): string {
+  add(data: { parentId: string | null; title: string; url: string | null; type: 'folder' | 'bookmark' }, profileId = 'default'): string {
     const parentId = data.parentId ?? OTHER_BOOKMARKS_ID;
-    const parent = this.get(parentId);
+    const parent = this.get(parentId, profileId);
     if (!parent || parent.type !== 'folder') throw new Error('Parent folder not found');
     if (data.type === 'bookmark' && !data.url) throw new Error('A bookmark needs a URL');
     const id = randomUUID();
     const position =
-      (this.db.get<{ p: number | null }>('SELECT MAX(position) AS p FROM bookmarks WHERE parent_id = ?', parentId)?.p ?? -1) + 1;
+      (this.db.get<{ p: number | null }>('SELECT MAX(position) AS p FROM bookmarks WHERE parent_id = ? AND profile_id = ?', parentId, profileId)?.p ??
+        -1) + 1;
     this.db.run(
-      'INSERT INTO bookmarks (id, parent_id, type, title, url, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO bookmarks (id, profile_id, parent_id, type, title, url, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       id,
+      profileId,
       parentId,
       data.type,
       data.title.slice(0, 500) || (data.url ?? 'Untitled'),
@@ -81,9 +92,9 @@ export class BookmarkManager {
     return id;
   }
 
-  update(id: string, patch: { title?: string; url?: string | null }): void {
-    const node = this.get(id);
-    if (!node) return;
+  update(id: string, patch: { title?: string; url?: string | null }, profileId = 'default'): void {
+    const node = this.get(id, profileId);
+    if (!node || isRoot(id)) return;
     this.db.run(
       'UPDATE bookmarks SET title = ?, url = ? WHERE id = ?',
       patch.title ?? node.title,
@@ -92,28 +103,30 @@ export class BookmarkManager {
     );
   }
 
-  remove(id: string): void {
-    if (id === BOOKMARKS_BAR_ID || id === OTHER_BOOKMARKS_ID) throw new Error('Root folders cannot be removed');
-    this.db.run('DELETE FROM bookmarks WHERE id = ?', id);
+  remove(id: string, profileId = 'default'): void {
+    if (isRoot(id)) throw new Error('Root folders cannot be removed');
+    this.db.run('DELETE FROM bookmarks WHERE id = ? AND profile_id = ?', id, profileId);
   }
 
-  private isDescendant(nodeId: string, possibleAncestor: string): boolean {
-    let current = this.get(nodeId);
+  private isDescendant(nodeId: string, possibleAncestor: string, profileId: string): boolean {
+    let current = this.get(nodeId, profileId);
     while (current?.parentId) {
       if (current.parentId === possibleAncestor) return true;
-      current = this.get(current.parentId);
+      current = this.get(current.parentId, profileId);
     }
     return false;
   }
 
-  move(id: string, parentId: string | null, position: number): void {
-    const node = this.get(id);
+  move(id: string, parentId: string | null, position: number, profileId = 'default'): void {
+    const node = this.get(id, profileId);
     const target = parentId ?? OTHER_BOOKMARKS_ID;
     if (!node || node.parentId === null) return;
-    if (target === id || this.isDescendant(target, id)) throw new Error('A folder cannot be moved into itself');
+    const folder = this.get(target, profileId);
+    if (!folder || folder.type !== 'folder') throw new Error('Folder not found');
+    if (target === id || this.isDescendant(target, id, profileId)) throw new Error('A folder cannot be moved into itself');
     this.db.transaction(() => {
       const siblings = this.db
-        .all<Row>('SELECT * FROM bookmarks WHERE parent_id = ? AND id <> ? ORDER BY position', target, id)
+        .all<Row>('SELECT * FROM bookmarks WHERE parent_id = ? AND id <> ? AND profile_id = ? ORDER BY position', target, id, profileId)
         .map((r) => r.id);
       const index = Math.max(0, Math.min(position, siblings.length));
       siblings.splice(index, 0, id);
@@ -123,13 +136,13 @@ export class BookmarkManager {
   }
 
   /** Adds the page to "Other bookmarks" or removes the existing bookmark. Returns the new state. */
-  toggle(url: string, title: string): boolean {
-    const existing = this.findByUrl(url);
+  toggle(url: string, title: string, profileId = 'default'): boolean {
+    const existing = this.findByUrl(url, profileId);
     if (existing) {
-      this.remove(existing.id);
+      this.remove(existing.id, profileId);
       return false;
     }
-    this.add({ parentId: OTHER_BOOKMARKS_ID, title, url, type: 'bookmark' });
+    this.add({ parentId: OTHER_BOOKMARKS_ID, title, url, type: 'bookmark' }, profileId);
     return true;
   }
 }

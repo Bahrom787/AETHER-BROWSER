@@ -79,6 +79,28 @@ describe('persistence', () => {
     expect(restored.tabsOf(ws).map((t) => t.url).sort()).toEqual(['https://e0.com', 'https://e1.com', 'https://e2.com']);
     expect(restored.tabsOf(ws)[0]!.pinned).toBe(true);
   });
+  it('keeps mute and zoom across a restart and in the closed-tab list', () => {
+    const { model, ids } = setup();
+    const tab = model.getTab(ids[1]!)!;
+    tab.muted = true;
+    tab.zoom = 1.25;
+    const restored = new BrowserModel();
+    restored.restore(JSON.parse(JSON.stringify(model.toPersisted(() => null))), true);
+    const back = restored.getTab(ids[1]!)!;
+    expect(back.muted).toBe(true);
+    expect(back.zoom).toBe(1.25);
+    model.removeTab(ids[1]!, { entries: [{ url: 'https://a/', title: 'a' }, { url: 'https://e1.com', title: 'e1' }], index: 1 });
+    expect(model.popClosed()).toMatchObject({ muted: true, zoom: 1.25, historyIndex: 1 });
+  });
+  it('restores each tab with its workspace profile', () => {
+    const model = new BrowserModel();
+    const work = model.createProfile('Work', '#f00');
+    const ws = model.createWorkspace({ name: 'Job', profileId: work.id });
+    const tab = model.addTab(newTabState({ workspaceId: ws.id, profileId: work.id, url: 'https://jira.example' }));
+    const restored = new BrowserModel();
+    restored.restore(JSON.parse(JSON.stringify(model.toPersisted(() => null))), true);
+    expect(restored.getTab(tab.id)?.profileId).toBe(work.id);
+  });
 });
 
 describe('normalizeSizes', () => {

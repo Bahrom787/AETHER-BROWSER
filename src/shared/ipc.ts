@@ -143,7 +143,7 @@ export interface InvokeMap {
 
   'omnibox:suggest': (text: string) => SuggestionItem[];
 
-  'history:query': (text: string, limit: number, offset: number) => HistoryEntry[];
+  'history:query': (text: string, limit: number, offset: number, range?: { from?: number | null; to?: number | null }) => HistoryEntry[];
   'history:recent': (limit: number) => HistoryEntry[];
   'history:topSites': (limit: number) => HistoryEntry[];
   'history:delete': (id: number) => void;

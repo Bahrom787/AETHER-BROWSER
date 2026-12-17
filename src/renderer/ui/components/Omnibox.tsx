@@ -22,6 +22,12 @@ function SecurityBadge({ tab }: { tab: TabState | null }) {
           <LockOpen size={13} /> Not secure
         </span>
       );
+    case 'local':
+      return (
+        <span className="flex items-center gap-1 text-[11px] text-muted" title="A server on this computer. The connection is not encrypted, but it does not leave the machine.">
+          <Globe size={13} /> Local
+        </span>
+      );
     case 'error':
       return <ShieldAlert size={14} className="text-[var(--ae-danger)]" aria-label="Connection problem" />;
     case 'internal':
@@ -41,7 +47,14 @@ export function Omnibox({ tab, compact }: { tab: TabState | null; compact: boole
   const open = editing && items.length > 0;
   useOverlay(open);
 
-  const shownUrl = tab ? (tab.url.startsWith('aether://newtab') ? '' : tab.url) : '';
+  // On an error page, show the address that failed, so it can be corrected or retried.
+  const shownUrl = tab
+    ? tab.url.startsWith('aether://newtab')
+      ? ''
+      : tab.url.startsWith('aether://error') && tab.error?.url
+        ? tab.error.url
+        : tab.url
+    : '';
 
   useEffect(() => {
     if (!editing) setValue(shownUrl);

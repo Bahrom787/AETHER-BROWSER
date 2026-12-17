@@ -23,6 +23,30 @@ developer tools, tests or convenience.
 - Each profile has its own persistent session (`persist:profile-<id>`), so cookies, storage and
   cache never leak between profiles.
 
+### Connection indicator
+
+The address bar shows one of these states for the current page:
+
+| State | When |
+| --- | --- |
+| Secure (lock) | `https://` and Chromium accepted the certificate |
+| Local | `http://` to `localhost`, `127.0.0.1` or `::1` only; any other host is "Not secure" |
+| Not secure | Any other `http://` page, or an unknown scheme |
+| File | `file://` pages |
+| Internal | Aether's own `aether://` pages, `view-source:` and DevTools |
+| Error | The certificate or TLS handshake failed (Chromium codes -200 to -299 and the TLS codes listed in `isTlsError`) |
+
+Certificate checks stay on. When a certificate fails, Aether shows its error page and keeps
+the address that failed in the address bar; it never offers to ignore the error.
+
+### Profiles
+
+Each profile has its own Chromium session (`persist:profile-<id>`), so cookies, cache,
+localStorage, IndexedDB and service workers are separate. History, address bar suggestions,
+bookmarks and site permissions are stored per profile in the database as well. A tab always
+uses the profile of its workspace; moving it to another profile's workspace reloads it in the
+new session.
+
 ## Aether's own pages
 
 - The browser UI (`index.html`) and the internal pages (`aether://settings`, `studio`, …) run

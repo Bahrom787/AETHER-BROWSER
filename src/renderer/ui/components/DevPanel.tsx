@@ -55,7 +55,7 @@ function InfoTab({ tabId }: { tabId: string }) {
     <div className="px-3 pb-3">
       <Row label="Title">{info.title || '—'}</Row>
       <Row label="URL">{info.url}</Row>
-      <Row label="Connection">{info.security === 'secure' ? 'Secure (HTTPS)' : info.security === 'insecure' ? 'Not secure' : info.security}</Row>
+      <Row label="Connection">{info.security === 'secure' ? 'Secure (HTTPS)' : info.security === 'insecure' ? 'Not secure' : info.security === 'local' ? 'Local (this computer, not encrypted)' : info.security}</Row>
       {info.certificate ? (
         <>
           <Row label="Certificate">{info.certificate.subject}</Row>

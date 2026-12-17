@@ -12,6 +12,31 @@ All notable changes to Aether Browser are listed here. The format follows
 - Extensions now show their localized name, description and icon.
 - A sample MV3 extension in `tests/fixtures` and an end-to-end test that records which
   `chrome.*` APIs its popup can use.
+- A "Local" connection badge for plain `http://` pages on this computer (`localhost`,
+  `127.0.0.1`, `::1`), which are neither secure nor a risk on the network.
+- History search can be limited to a date range.
+
+### Changed
+- History, address bar suggestions, top sites, bookmarks and site permissions now belong to a
+  profile, like cookies and cache already did. The database moves to schema version 2 on first
+  start: everything already saved goes to the Default profile, and a copy of the old database is
+  kept next to it as `aether.db.backup-v1`. A database from a newer Aether is refused instead
+  of being changed.
+- Moving a tab to a workspace with another profile reopens the page in that profile's session,
+  with its back and forward history, instead of keeping the old profile's cookies.
+
+### Fixed
+- A reopened closed tab lost its back and forward history.
+- A muted tab played sound again after it slept and woke.
+- A tab whose page crashed and was reloaded went back to sleep at once, because the event from
+  the old, destroyed page was applied to the new one.
+- A tab that went to sleep twice before waking lost its history.
+- Look-alike hosts such as `localhost.evil.example` were shown as safe local pages.
+- The address bar showed the internal error page instead of the address that failed, and a
+  failed load replaced the connection state with "internal".
+- More certificate and TLS failures (for example a revoked or mismatched certificate) are shown
+  as certificate errors instead of a generic load error.
+- A page that stops responding shows one dialog, not one per hang event.
 
 ## [0.1.0] - 2026-12-16
 
