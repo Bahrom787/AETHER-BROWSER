@@ -1023,11 +1023,42 @@ export class AetherController {
     router.handle('dev:emulate', (_s, id, config) => {
       this.tools.emulate(
         tab(id),
-        config === null ? null : { width: num(config.width), height: num(config.height), scale: num(config.scale), mobile: bool(config.mobile) },
+        config === null
+          ? null
+          : { width: num(config.width), height: num(config.height), scale: num(config.scale), mobile: bool(config.mobile), fit: config.fit === undefined ? false : bool(config.fit) },
       );
       this.scheduleState();
     });
     router.handle('dev:capture', (_s, id) => this.tools.capture(tab(id)));
+    router.handle('dev:palette', (_s, id) => this.tools.palette(tab(id)));
+    router.handle('dev:performance', (_s, id) => this.tools.performance(tab(id)));
+    router.handle('dev:baseline', (_s, id) => this.tools.baseline(tab(id)));
+    router.handle('dev:compare', (_s, id) => this.tools.compare(tab(id)));
+    router.handle('dev:console', (_s, id) => this.tabs.consoleEntries(tab(id)));
+    router.handle('dev:clearConsole', (_s, id) => this.tabs.clearConsole(tab(id)));
+    router.handle('dev:multiView', (_s, id, sizes) => {
+      const source = this.model.getTab(tab(id));
+      if (!source || !Array.isArray(sizes)) return [];
+      const list = sizes.slice(0, 3).map((x: { width: unknown; height: unknown; scale: unknown; mobile: unknown }) => ({ width: num(x.width), height: num(x.height), scale: num(x.scale), mobile: bool(x.mobile) }));
+      if (!list.length) return [];
+      // The first size goes to the page itself, the others to copies of it in the same profile.
+      const created: string[] = [];
+      let after = source.id;
+      for (let i = 1; i < list.length; i++) {
+        const copy = this.tabs.create({ url: source.url, activate: false, afterTabId: after, workspaceId: source.workspaceId });
+        created.push(copy.id);
+        after = copy.id;
+      }
+      this.model.createSplit([source.id, ...created], 'horizontal');
+      for (const t of [source.id, ...created]) {
+        const st = this.model.getTab(t);
+        if (st) this.tabs.ensureView(st);
+      }
+      this.tabs.activate(source.id);
+      [source.id, ...created].forEach((t, i) => this.tools.emulate(t, { ...list[i]!, fit: true }));
+      this.scheduleState();
+      return created;
+    });
     router.handle('dev:pageText', async (_s, id) => {
       const result = await this.tools.pageText(tab(id), 2_000_000);
       return { contentType: result.contentType, text: result.text };

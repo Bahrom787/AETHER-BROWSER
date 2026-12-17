@@ -123,7 +123,7 @@ export const COMMANDS: CommandDefinition[] = [
   { id: 'sidebar.toggle', title: 'Show or hide sidebar', category: 'View', defaultKey: 'CmdOrCtrl+Shift+L' },
   { id: 'ai.toggle', title: 'AI Assistant', category: 'Tools', defaultKey: 'CmdOrCtrl+Shift+Space' },
   { id: 'ai.open', title: 'AI Chat in a tab', category: 'Tools', defaultKey: null },
-  { id: 'devmode.toggle', title: 'Developer Mode panel', category: 'Tools', defaultKey: 'CmdOrCtrl+Shift+E' },
+  { id: 'devmode.toggle', title: 'Dev Studio panel', category: 'Tools', defaultKey: 'CmdOrCtrl+Shift+E' },
   { id: 'extensions.panel', title: 'Extensions panel', category: 'Tools', defaultKey: 'CmdOrCtrl+Shift+X' },
   { id: 'workspace.next', title: 'Next workspace', category: 'Workspaces', defaultKey: 'Ctrl+Alt+Right' },
   { id: 'workspace.previous', title: 'Previous workspace', category: 'Workspaces', defaultKey: 'Ctrl+Alt+Left' },

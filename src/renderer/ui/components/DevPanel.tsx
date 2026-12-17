@@ -1,8 +1,11 @@
 /**
- * Developer Mode side panel: page info, accessibility check, temporary CSS, responsive viewport,
- * colour picker, gradient generator, JSON formatter, screenshots and local projects.
+ * AETHER Dev Studio side panel: page info with SEO and Open Graph tags, accessibility check,
+ * console errors, performance figures, temporary CSS, responsive viewport (one size or several
+ * side by side), visual comparison, colour picker, page palette, contrast checker, gradient
+ * generator, JSON formatter, screenshots and local projects. Network requests stay in the
+ * standard DevTools.
  */
-import { Accessibility, Braces, Camera, Code2, Copy, FolderGit2, Info, Monitor, Palette, Pipette, Plus, Smartphone, Trash2, X } from 'lucide-react';
+import { Accessibility, Braces, Camera, Code2, Copy, Diff, FolderGit2, Gauge, Info, Monitor, Palette, Pipette, Plus, Smartphone, SquareTerminal, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { A11yIssue, PageInfo } from '@shared/types';
 import { isLocalDevUrl, normalizeInput } from '@shared/url';
@@ -11,8 +14,9 @@ import { useCore } from '@common/store';
 import { Empty } from '@common/ui';
 import { useTargetTab } from '../hooks';
 import { useUi } from '../store';
+import { askAi, CompareTab, ConsoleTab, ContrastSection, PaletteSection, PerformanceTab, SideBySideSection, SocialSection } from './DevStudio';
 
-type DevTab = 'info' | 'a11y' | 'css' | 'viewport' | 'tools' | 'projects';
+type DevTab = 'info' | 'a11y' | 'console' | 'perf' | 'css' | 'viewport' | 'compare' | 'tools' | 'projects';
 
 const DEVICE_PRESETS = [
   { name: 'iPhone SE', width: 375, height: 667, scale: 2, mobile: true },
@@ -69,6 +73,13 @@ function InfoTab({ tabId }: { tabId: string }) {
       <Row label="Viewport meta">{info.meta.viewport ?? '—'}</Row>
       <Row label="Description">{info.meta.description ?? '—'}</Row>
       <Row label="Generator">{info.meta.generator ?? '—'}</Row>
+      <Row label="Canonical">{info.meta.canonical ?? '—'}</Row>
+      <Row label="Robots">{info.meta.robots ?? '—'}</Row>
+      {info.meta.keywords ? <Row label="Keywords">{info.meta.keywords}</Row> : null}
+      {info.meta.author ? <Row label="Author">{info.meta.author}</Row> : null}
+      {info.meta.themeColor ? <Row label="Theme colour">{info.meta.themeColor}</Row> : null}
+      {info.meta.manifest ? <Row label="Web app manifest">{info.meta.manifest}</Row> : null}
+      {info.meta.icons.length ? <Row label="Icons">{info.meta.icons.join('\n')}</Row> : null}
       {t ? (
         <>
           <Row label="DOM ready">{Math.round(t.domContentLoaded ?? 0)} ms</Row>
@@ -77,6 +88,7 @@ function InfoTab({ tabId }: { tabId: string }) {
           {t.transferSize ? <Row label="Transferred">{Math.round(t.transferSize / 1024)} KB</Row> : null}
         </>
       ) : null}
+      <SocialSection meta={info.meta} />
     </div>
   );
 }
@@ -96,6 +108,14 @@ function A11yTab({ tabId }: { tabId: string }) {
         <span className="text-[12px] text-muted flex-1">
           {issues ? `${issues.filter((i) => i.severity === 'error').length} errors, ${issues.filter((i) => i.severity === 'warning').length} warnings` : error ? '' : 'Checking…'}
         </span>
+        {issues?.length ? (
+          <button
+            className="ae-btn subtle !h-7 text-[11px]"
+            onClick={() => askAi(tabId, 'Accessibility findings', issues.map((i) => `[${i.severity}] ${i.rule}: ${i.message}${i.selector ? ` (${i.selector})` : ''}`).join('\n'))}
+          >
+            Explain with AI
+          </button>
+        ) : null}
         <button className="ae-btn subtle !h-7 text-[12px]" onClick={run}>
           Run again
         </button>
@@ -174,13 +194,19 @@ function CssTab({ tabId }: { tabId: string }) {
 function ViewportTab({ tabId }: { tabId: string }) {
   const tab = useCore((s) => s.snapshot?.tabs.find((t) => t.id === tabId));
   const [custom, setCustom] = useState({ width: 390, height: 844, scale: 2, mobile: true });
+  const [fit, setFit] = useState(true);
   const emulate = (config: { width: number; height: number; scale: number; mobile: boolean } | null) =>
-    void call('dev:emulate', tabId, config).catch((e) => useUi.getState().notify('error', errorText(e)));
+    void call('dev:emulate', tabId, config ? { ...config, fit } : null).catch((e) => useUi.getState().notify('error', errorText(e)));
   return (
     <div className="px-3 pb-3 flex flex-col gap-2">
       <div className="text-[12px] text-muted">
-        {tab?.emulation ? `Emulating ${tab.emulation.width}×${tab.emulation.height} @${tab.emulation.scale}x${tab.emulation.mobile ? ', mobile' : ''}` : 'No emulation'}
+        {tab?.emulation
+          ? `Emulating ${tab.emulation.width}×${tab.emulation.height} @${tab.emulation.scale}x${tab.emulation.mobile ? ', mobile' : ''}${tab.emulation.zoom && tab.emulation.zoom < 1 ? `, shown at ${Math.round(tab.emulation.zoom * 100)}%` : ''}`
+          : 'No emulation'}
       </div>
+      <label className="flex items-center gap-1.5 text-[12px]">
+        <input type="checkbox" checked={fit} onChange={(e) => setFit(e.target.checked)} /> Shrink to fit the window (responsive design mode)
+      </label>
       <div className="grid grid-cols-2 gap-1.5">
         {DEVICE_PRESETS.map((d) => (
           <button key={d.name} className="ae-btn subtle !justify-start text-[12px]" onClick={() => emulate(d)}>
@@ -221,6 +247,7 @@ function ViewportTab({ tabId }: { tabId: string }) {
           Reset
         </button>
       </div>
+      <SideBySideSection tabId={tabId} />
     </div>
   );
 }
@@ -308,6 +335,9 @@ function ToolsTab({ tabId }: { tabId: string }) {
           )}
         </div>
       </section>
+
+      <PaletteSection tabId={tabId} />
+      <ContrastSection />
 
       <section>
         <div className="font-medium mb-1.5 flex items-center gap-1.5">
@@ -461,8 +491,11 @@ export function DevPanel() {
       [
         ['info', 'Page', Info],
         ['a11y', 'A11y', Accessibility],
+        ['console', 'Console', SquareTerminal],
+        ['perf', 'Speed', Gauge],
         ['css', 'CSS', Code2],
         ['viewport', 'Viewport', Smartphone],
+        ['compare', 'Compare', Diff],
         ['tools', 'Tools', Palette],
         ['projects', 'Local', FolderGit2],
       ] as const,
@@ -473,8 +506,8 @@ export function DevPanel() {
     <div className="flex flex-col h-full">
       <div className="flex items-center gap-2 px-3 h-11 shrink-0">
         <Code2 size={16} className="text-[var(--ae-accent)]" />
-        <span className="font-medium text-[13px] flex-1">Developer Mode</span>
-        <button className="ae-btn subtle !h-7 text-[12px]" disabled={!tab} onClick={() => tab && void call('tab:devtools', tab.id)}>
+        <span className="font-medium text-[13px] flex-1">Dev Studio</span>
+        <button className="ae-btn subtle !h-7 text-[12px]" disabled={!tab} title="Network requests, sources and profiling" onClick={() => tab && void call('tab:devtools', tab.id)}>
           DevTools
         </button>
         <button className="ae-icon-btn !w-7 !h-7" aria-label="Close developer panel" onClick={() => useUi.getState().set({ sidePanel: null })}>
@@ -499,6 +532,12 @@ export function DevPanel() {
           <InfoTab tabId={tab.id} key={`${tab.id}:${tab.url}`} />
         ) : view === 'a11y' ? (
           <A11yTab tabId={tab.id} key={`${tab.id}:${tab.url}`} />
+        ) : view === 'console' ? (
+          <ConsoleTab tabId={tab.id} key={tab.id} />
+        ) : view === 'perf' ? (
+          <PerformanceTab tabId={tab.id} key={`${tab.id}:${tab.url}`} />
+        ) : view === 'compare' ? (
+          <CompareTab tabId={tab.id} key={tab.id} />
         ) : view === 'css' ? (
           <CssTab tabId={tab.id} key={tab.id} />
         ) : (

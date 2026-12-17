@@ -6,7 +6,8 @@
 import { app, nativeImage, type WebContents } from 'electron';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { A11yIssue, PageInfo } from '@shared/types';
+import type { A11yIssue, PageInfo, PageMeta, PagePerformance, PaletteColor, VisualDiff } from '@shared/types';
+import { diffBitmaps, type Bitmap } from './visual-diff';
 import type { TabManager } from './managers/tab-manager';
 import type { SessionManager } from './managers/session-manager';
 import { hostOf } from '@shared/url';
@@ -28,8 +29,62 @@ const PAGE_META_SCRIPT = `(() => {
     load: Math.round(nav.loadEventEnd),
     transferSize: nav.transferSize,
   } : null;
-  return { description: meta('description'), generator: meta('generator'), viewport: meta('viewport'), lang: document.documentElement.lang || null, timing };
+  const cut = (v, n) => (v == null ? null : String(v).slice(0, n));
+  const social = [];
+  document.querySelectorAll('meta[property^="og:"], meta[property^="article:"], meta[name^="twitter:"], meta[property^="twitter:"]').forEach((m) => {
+    if (social.length < 40) social.push({ key: cut(m.getAttribute('property') || m.getAttribute('name'), 80), value: cut(m.getAttribute('content') || '', 500) });
+  });
+  const href = (sel) => { const el = document.querySelector(sel); return el ? cut(el.href, 500) : null; };
+  const icons = [...document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]')].slice(0, 8).map((l) => cut(l.href, 500));
+  return {
+    description: cut(meta('description'), 1000), generator: cut(meta('generator'), 200), viewport: cut(meta('viewport'), 300), lang: document.documentElement.lang || null, timing,
+    robots: cut(meta('robots'), 200), themeColor: cut(meta('theme-color'), 50), author: cut(meta('author'), 200), keywords: cut(meta('keywords'), 500),
+    canonical: href('link[rel="canonical"]'), manifest: href('link[rel="manifest"]'), icons, social,
+  };
 })()`;
+
+/** The colours a page actually uses, from computed styles of visible elements. */
+export const PALETTE_SCRIPT = `(() => {
+  const counts = new Map();
+  const hex = (c) => {
+    const m = c.match(/rgba?\\(([^)]+)\\)/);
+    if (!m) return null;
+    const p = m[1].split(/[ ,/]+/).filter(Boolean).map(parseFloat);
+    if (p.length < 3 || (p[3] !== undefined && p[3] < 0.1)) return null;
+    return '#' + p.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+  };
+  const add = (c, use) => { const h = hex(c); if (!h) return; const e = counts.get(h) || { color: h, count: 0, uses: [] }; e.count++; if (!e.uses.includes(use)) e.uses.push(use); counts.set(h, e); };
+  let n = 0;
+  for (const el of document.querySelectorAll('body, body *')) {
+    if (n++ > 3000) break;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) continue;
+    const s = getComputedStyle(el);
+    if (s.visibility === 'hidden' || s.display === 'none') continue;
+    if ([...el.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim())) add(s.color, 'text');
+    add(s.backgroundColor, 'background');
+    if (parseFloat(s.borderTopWidth) > 0) add(s.borderTopColor, 'border');
+  }
+  return [...counts.values()].sort((a, b) => b.count - a.count).slice(0, 24);
+})()`;
+
+/** Core Web Vitals and resource totals the page has already recorded; nothing is reloaded. */
+export const PERF_SCRIPT = `new Promise((resolve) => {
+  const result = { lcp: null, cls: 0, fcp: null, domNodes: document.getElementsByTagName('*').length, heapUsed: null, resources: {} };
+  const paint = performance.getEntriesByName('first-contentful-paint')[0];
+  if (paint) result.fcp = Math.round(paint.startTime);
+  if (performance.memory) result.heapUsed = performance.memory.usedJSHeapSize;
+  for (const r of performance.getEntriesByType('resource')) {
+    const k = r.initiatorType || 'other';
+    const e = result.resources[k] || (result.resources[k] = { count: 0, bytes: 0, slowest: 0 });
+    e.count++; e.bytes += r.transferSize || 0; e.slowest = Math.max(e.slowest, Math.round(r.duration));
+  }
+  try {
+    new PerformanceObserver((list) => { const last = list.getEntries().at(-1); if (last) result.lcp = Math.round(last.startTime); }).observe({ type: 'largest-contentful-paint', buffered: true });
+    new PerformanceObserver((list) => { for (const e of list.getEntries()) if (!e.hadRecentInput) result.cls += e.value; }).observe({ type: 'layout-shift', buffered: true });
+  } catch {}
+  setTimeout(() => { result.cls = Math.round(result.cls * 1000) / 1000; resolve(result); }, 250);
+})`;
 
 /** A small set of WCAG-inspired checks that need no third-party library. */
 export const A11Y_SCRIPT = `(() => {
@@ -86,13 +141,39 @@ export const A11Y_SCRIPT = `(() => {
   return issues;
 })()`;
 
+/** Zoom that makes a width×height screen fit in the tab's area (never enlarges). */
+export function fitZoom(width: number, height: number, bounds: { width: number; height: number } | undefined): number {
+  if (!bounds || bounds.width <= 0 || bounds.height <= 0) return 1;
+  return Math.max(0.1, Math.min(1, bounds.width / width, bounds.height / height));
+}
+
+const EMPTY_META: PageMeta = {
+  description: null,
+  generator: null,
+  viewport: null,
+  lang: null,
+  robots: null,
+  themeColor: null,
+  author: null,
+  keywords: null,
+  canonical: null,
+  manifest: null,
+  icons: [],
+  social: [],
+};
+
 export class PageTools {
   private cssKeys = new Map<string, Set<string>>();
+  /** One remembered screenshot per tab for the visual comparison; dropped when the tab closes. */
+  private baselines = new Map<string, Bitmap>();
 
   constructor(
     private readonly tabs: TabManager,
     private readonly sessions: SessionManager,
-  ) {}
+  ) {
+    tabs.on('placed', (tabId, bounds) => this.refit(tabId, bounds));
+    tabs.on('closed', (tabId) => this.forget(tabId));
+  }
 
   private wc(tabId: string): WebContents {
     const wc = this.tabs.webContentsOf(tabId);
@@ -104,13 +185,7 @@ export class PageTools {
     const wc = this.wc(tabId);
     const tab = this.tabs.model.getTab(tabId);
     const url = wc.getURL();
-    let meta: { description: string | null; generator: string | null; viewport: string | null; lang: string | null; timing: Record<string, number> | null } = {
-      description: null,
-      generator: null,
-      viewport: null,
-      lang: null,
-      timing: null,
-    };
+    let meta: PageMeta & { timing: Record<string, number> | null } = { ...EMPTY_META, timing: null };
     if (/^https?:|^file:/.test(url)) meta = await runIsolated<typeof meta>(wc, PAGE_META_SCRIPT).catch(() => meta);
     const cookies = /^https?:/.test(url) ? await wc.session.cookies.get({ url }).catch(() => []) : [];
     return {
@@ -121,8 +196,67 @@ export class PageTools {
       cookies: cookies.length,
       zoom: wc.getZoomFactor(),
       timing: meta.timing,
-      meta: { description: meta.description, generator: meta.generator, lang: meta.lang, viewport: meta.viewport },
+      meta: {
+        description: meta.description,
+        generator: meta.generator,
+        lang: meta.lang,
+        viewport: meta.viewport,
+        robots: meta.robots,
+        themeColor: meta.themeColor,
+        author: meta.author,
+        keywords: meta.keywords,
+        canonical: meta.canonical,
+        manifest: meta.manifest,
+        icons: meta.icons,
+        social: meta.social,
+      },
     };
+  }
+
+  async palette(tabId: string): Promise<PaletteColor[]> {
+    const wc = this.wc(tabId);
+    if (!/^https?:|^file:/.test(wc.getURL())) return [];
+    return runIsolated<PaletteColor[]>(wc, PALETTE_SCRIPT);
+  }
+
+  async performance(tabId: string): Promise<PagePerformance | null> {
+    const wc = this.wc(tabId);
+    if (!/^https?:|^file:/.test(wc.getURL())) return null;
+    return runIsolated<PagePerformance>(wc, PERF_SCRIPT);
+  }
+
+  /** Remembers what the visible area looks like now, for a later comparison. */
+  async baseline(tabId: string): Promise<{ dataUrl: string; width: number; height: number } | null> {
+    const image = await this.wc(tabId).capturePage();
+    if (image.isEmpty()) return null;
+    const size = image.getSize();
+    this.baselines.set(tabId, { width: size.width, height: size.height, data: new Uint8Array(image.toBitmap()) });
+    return { dataUrl: image.resize({ width: Math.min(480, size.width) }).toDataURL(), width: size.width, height: size.height };
+  }
+
+  /** Compares the visible area with the remembered one. */
+  async compare(tabId: string): Promise<VisualDiff | null> {
+    const before = this.baselines.get(tabId);
+    if (!before) return null;
+    const image = await this.wc(tabId).capturePage();
+    if (image.isEmpty()) return null;
+    const size = image.getSize();
+    const result = diffBitmaps(before, { width: size.width, height: size.height, data: new Uint8Array(image.toBitmap()) });
+    const diffImage = nativeImage.createFromBitmap(Buffer.from(result.diff.data), { width: result.width, height: result.height });
+    return {
+      changedPixels: result.changedPixels,
+      changedRatio: result.changedRatio,
+      sizeChanged: result.sizeChanged,
+      width: result.width,
+      height: result.height,
+      diffDataUrl: diffImage.resize({ width: Math.min(960, result.width) }).toDataURL(),
+      currentDataUrl: image.resize({ width: Math.min(480, size.width) }).toDataURL(),
+    };
+  }
+
+  forget(tabId: string): void {
+    this.baselines.delete(tabId);
+    this.cssKeys.delete(tabId);
   }
 
   async a11y(tabId: string): Promise<A11yIssue[]> {
@@ -146,7 +280,7 @@ export class PageTools {
     this.cssKeys.get(tabId)?.delete(key);
   }
 
-  emulate(tabId: string, config: { width: number; height: number; scale: number; mobile: boolean } | null): void {
+  emulate(tabId: string, config: { width: number; height: number; scale: number; mobile: boolean; fit?: boolean } | null): void {
     const wc = this.wc(tabId);
     const tab = this.tabs.model.getTab(tabId);
     if (!config) {
@@ -157,15 +291,29 @@ export class PageTools {
     const width = Math.round(Math.min(4000, Math.max(200, config.width)));
     const height = Math.round(Math.min(4000, Math.max(200, config.height)));
     const scale = Math.min(4, Math.max(1, config.scale));
+    const bounds = this.tabs.views.get(tabId)?.getBounds();
+    const zoom = config.fit ? fitZoom(width, height, bounds) : 1;
     wc.enableDeviceEmulation({
       screenPosition: config.mobile ? 'mobile' : 'desktop',
       screenSize: { width, height },
       viewPosition: { x: 0, y: 0 },
       deviceScaleFactor: scale,
       viewSize: { width, height },
-      scale: 1,
+      scale: zoom,
     });
-    if (tab) tab.emulation = { width, height, scale, mobile: config.mobile };
+    if (tab) tab.emulation = { width, height, scale, mobile: config.mobile, ...(config.fit ? { fit: true, zoom } : {}) };
+  }
+
+  /** Keeps a fitted emulation fitted when the tab's area changes size. */
+  private refit(tabId: string, bounds: { width: number; height: number }): void {
+    const tab = this.tabs.model.getTab(tabId);
+    const e = tab?.emulation;
+    if (!e?.fit || Math.abs(fitZoom(e.width, e.height, bounds) - (e.zoom ?? 1)) < 0.01) return;
+    try {
+      this.emulate(tabId, e);
+    } catch {
+      // The tab went away in the meantime.
+    }
   }
 
   /** Returns a PNG data URL of the visible area (used by the color picker). */

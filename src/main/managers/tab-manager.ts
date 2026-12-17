@@ -5,7 +5,7 @@
 import { EventEmitter } from 'node:events';
 import { type BrowserWindow, dialog, WebContentsView, type Input, type WebContents } from 'electron';
 import type { CreateTabOptions } from '@shared/ipc';
-import type { Rect, TabState, ViewPlacement } from '@shared/types';
+import type { ConsoleEntry, Rect, TabState, ViewPlacement } from '@shared/types';
 import { NEW_TAB_URL, isAllowedTabUrl, normalizeInput } from '@shared/url';
 import { type BrowserModel, newTabState } from '../model';
 import { PRELOAD_INTERNAL, debugLog } from '../paths';
@@ -20,6 +20,7 @@ export interface TabManagerEvents {
   'html-fullscreen': [tabId: string, value: boolean];
   navigated: [tabId: string, url: string];
   closed: [tabId: string];
+  placed: [tabId: string, bounds: Rect];
 }
 
 const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5];
@@ -81,6 +82,8 @@ export function securityAfterNavigation(url: string, previous: TabState['securit
   return securityOf(url);
 }
 
+const CONSOLE_LIMIT = 200;
+
 export class TabManager extends EventEmitter<TabManagerEvents> {
   readonly views = new Map<string, WebContentsView>();
   private window: BrowserWindow | null = null;
@@ -97,6 +100,8 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
   private lastHistory = new Map<string, NavHistory>();
   /** Tabs with an "is not responding" dialog on screen, so a hung page shows only one. */
   private unresponsive = new Set<string>();
+  /** Console errors and warnings of each page since its last navigation, for Dev Studio. */
+  private consoleLogs = new Map<string, ConsoleEntry[]>();
 
   constructor(
     readonly model: BrowserModel,
@@ -301,8 +306,18 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
       update({ favicon: icon });
     });
     wc.on('console-message', (event) => {
-      if (event.level === 'warning' || event.level === 'error') debugLog('console', tabId, event.level, event.message);
+      if (event.level !== 'warning' && event.level !== 'error') return;
+      debugLog('console', tabId, event.level, event.message);
+      const list = this.consoleLogs.get(tabId) ?? [];
+      list.push({ level: event.level, message: event.message.slice(0, 4000), source: String(event.sourceId ?? '').slice(0, 500), line: event.lineNumber ?? 0, at: Date.now() });
+      if (list.length > CONSOLE_LIMIT) list.splice(0, list.length - CONSOLE_LIMIT);
+      this.consoleLogs.set(tabId, list);
     });
+    wc.on('did-start-navigation', (details) => {
+      if (details.isMainFrame && !details.isSameDocument) this.consoleLogs.delete(tabId);
+    });
+    wc.on('media-started-playing', () => update({ mediaPlaying: true }));
+    wc.on('media-paused', () => update({ mediaPlaying: false }));
     wc.on('did-finish-load', () => debugLog('loaded', tabId, wc.getURL()));
     wc.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
       debugLog('fail', tabId, code, description, url, isMainFrame);
@@ -313,7 +328,7 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     });
     wc.on('render-process-gone', (_e, details) => {
       if (details.reason === 'clean-exit' || this.views.get(tabId) !== view) return;
-      update({ crashed: true, loading: false, audible: false });
+      update({ crashed: true, loading: false, audible: false, mediaPlaying: false });
     });
     wc.on('responsive', () => this.unresponsive.delete(tabId));
     wc.on('unresponsive', () => {
@@ -396,6 +411,7 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
       this.lastHistory.delete(tabId);
       this.pendingHistory.delete(tabId);
       this.placements.delete(tabId);
+      this.consoleLogs.delete(tabId);
       return;
     }
     // Asleep: keep the back/forward list so the page comes back where it was.
@@ -404,6 +420,8 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     tab.sleeping = true;
     tab.loading = false;
     tab.audible = false;
+    tab.mediaPlaying = false;
+    this.consoleLogs.delete(tabId);
     // The user switched to the tab while it was going to sleep: wake it straight away.
     if (this.model.visibleTabIds().includes(tabId)) this.ensureView(tab);
     this.changed();
@@ -451,6 +469,7 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     this.pendingHistory.delete(tabId);
     this.lastHistory.delete(tabId);
     this.unresponsive.delete(tabId);
+    this.consoleLogs.delete(tabId);
     const wsId = tab.workspaceId;
     const nextActive = this.model.removeTab(tabId, history);
     this.placements.delete(tabId);
@@ -487,7 +506,7 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     const tab = this.model.getTab(tabId);
     const view = this.views.get(tabId);
     if (!tab || !view || view.webContents.isDestroyed()) return false;
-    if (tab.audible || view.webContents.isCurrentlyAudible() || view.webContents.isDevToolsOpened()) return false;
+    if (tab.audible || tab.mediaPlaying || view.webContents.isCurrentlyAudible() || view.webContents.isDevToolsOpened()) return false;
     if (this.model.visibleTabIds().includes(tabId)) return false;
     const history = this.snapshotHistory(tabId);
     if (history) this.lastHistory.set(tabId, history);
@@ -705,8 +724,18 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     if (visible && placement) {
       view.setBounds(roundRect(placement.bounds));
       view.setBorderRadius(Math.max(0, Math.round(placement.radius)));
+      if (tab.emulation?.fit) this.emit('placed', tabId, roundRect(placement.bounds));
     }
     view.setVisible(visible);
+  }
+
+  /** Console errors and warnings of the page since it was last loaded. */
+  consoleEntries(tabId: string): ConsoleEntry[] {
+    return [...(this.consoleLogs.get(tabId) ?? [])];
+  }
+
+  clearConsole(tabId: string): void {
+    this.consoleLogs.delete(tabId);
   }
 
   focusActive(): void {
@@ -728,7 +757,7 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
   leakedEntries(): number {
     const ids = new Set(this.model.tabs.map((t) => t.id));
     let leaked = 0;
-    for (const map of [this.views, this.placements, this.pendingHistory, this.lastHistory]) {
+    for (const map of [this.views, this.placements, this.pendingHistory, this.lastHistory, this.consoleLogs]) {
       for (const id of map.keys()) if (!ids.has(id)) leaked++;
     }
     return leaked;

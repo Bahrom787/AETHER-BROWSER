@@ -99,7 +99,7 @@ export function Toolbar({ tab, compact }: { tab: TabState | null; compact: boole
       case 'ai':
         return button('ai', 'AI assistant', <Bot />, () => ui.togglePanel('ai'), { active: ui.sidePanel === 'ai' });
       case 'devmode':
-        return button('devmode', 'Developer mode', <Wrench />, () => ui.togglePanel('devmode'), { active: ui.sidePanel === 'devmode' });
+        return button('devmode', 'Dev Studio', <Wrench />, () => ui.togglePanel('devmode'), { active: ui.sidePanel === 'devmode' });
       case 'mode':
         return button('mode', 'Interface mode', <Maximize2 />, () => ui.set({ paletteOpen: true, paletteQuery: 'mode ' }));
       case 'palette':

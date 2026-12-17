@@ -60,6 +60,15 @@ All notable changes to Aether Browser are listed here. The format follows
     assistant offers your other connections (paid services marked) without switching by itself.
 - The side panel can be resized by dragging its edge or with the arrow keys; double-click
   resets it.
+- Dev Studio (the developer panel, renamed from Developer Mode): a Console section with the
+  page's errors and warnings since it loaded; a Speed section with LCP, FCP, CLS, DOM size,
+  JavaScript memory and transfer by resource type; visual comparison of the visible area before
+  and after a change, with changed pixels in red; responsive design mode that shrinks a large
+  emulated screen to fit the window; phone, tablet and desktop sizes side by side in split
+  view; the page's colour palette; a WCAG contrast checker; Open Graph, Twitter card, canonical,
+  robots, manifest and icon tags with a link preview. "Explain with AI" on console messages,
+  speed figures and accessibility findings opens the assistant with them attached; nothing is
+  sent until you press Send. Network requests stay in the standard DevTools.
 
 ### Changed
 - History, address bar suggestions, top sites, bookmarks and site permissions now belong to a
@@ -85,6 +94,8 @@ All notable changes to Aether Browser are listed here. The format follows
   found, out of memory, context too long, token needed, time limit reached.
 
 ### Fixed
+- A tab playing a video with the sound off could be put to sleep in the background, which
+  stopped the video.
 - A reopened closed tab lost its back and forward history.
 - A muted tab played sound again after it slept and woke.
 - A tab whose page crashed and was reloaded went back to sleep at once, because the event from

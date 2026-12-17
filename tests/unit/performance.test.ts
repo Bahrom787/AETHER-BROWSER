@@ -28,6 +28,7 @@ describe('sleeping tabs', () => {
         tab('idle', 60),
         tab('recent', 5),
         tab('visible', 60, { visible: true }),
+        tab('muted-video', 60, { mediaPlaying: true }),
         tab('music', 60, { audible: true }),
         tab('download', 60, { downloading: true }),
         tab('devtools', 60, { devtools: true }),

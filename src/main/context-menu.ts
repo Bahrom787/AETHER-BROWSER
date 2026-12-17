@@ -92,7 +92,7 @@ export function buildPageMenu(deps: ContextMenuDeps, tabId: string, wc: WebConte
       { label: 'Copy', role: 'copy' },
       { label: `Search ${engine} for "${truncate(text)}"`, click: () => openInNewTab(buildSearchUrl(text, s.engine, s.customTemplate), true) },
       { type: 'separator' },
-      aiMenu(AI_ACTIONS.filter((a) => !a.page), text),
+      aiMenu(AI_ACTIONS.filter((a) => !a.page && a.menu !== false), text),
     );
   }
 

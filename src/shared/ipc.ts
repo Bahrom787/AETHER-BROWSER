@@ -17,6 +17,10 @@ import type {
   ExtensionPage,
   HistoryEntry,
   PageInfo,
+  PagePerformance,
+  PaletteColor,
+  VisualDiff,
+  ConsoleEntry,
   PermissionDecision,
   PermissionPrompt,
   PermissionRecord,
@@ -71,7 +75,7 @@ export interface ScreenshotResult {
 }
 
 /** A page context menu request for the assistant; `text` is the selection ('' for page actions). */
-export type ContextAction = { kind: 'ai'; action: AiActionId; text: string; tabId: TabId | null };
+export type ContextAction = { kind: 'ai'; action: AiActionId; text: string; tabId: TabId | null; label?: string };
 
 /** Request/response channels: name -> (args) => result. */
 export interface InvokeMap {
@@ -206,7 +210,15 @@ export interface InvokeMap {
   'dev:a11y': (tabId: TabId) => A11yIssue[];
   'dev:insertCss': (tabId: TabId, css: string) => string;
   'dev:removeCss': (tabId: TabId, key: string) => void;
-  'dev:emulate': (tabId: TabId, config: { width: number; height: number; scale: number; mobile: boolean } | null) => void;
+  'dev:emulate': (tabId: TabId, config: { width: number; height: number; scale: number; mobile: boolean; fit?: boolean } | null) => void;
+  'dev:palette': (tabId: TabId) => PaletteColor[];
+  'dev:performance': (tabId: TabId) => PagePerformance | null;
+  'dev:baseline': (tabId: TabId) => { dataUrl: string; width: number; height: number } | null;
+  'dev:compare': (tabId: TabId) => VisualDiff | null;
+  'dev:console': (tabId: TabId) => ConsoleEntry[];
+  'dev:clearConsole': (tabId: TabId) => void;
+  /** Opens the page beside itself at several screen sizes in split view; returns the new tab ids. */
+  'dev:multiView': (tabId: TabId, sizes: { name: string; width: number; height: number; scale: number; mobile: boolean }[]) => TabId[];
   'dev:capture': (tabId: TabId) => string | null;
   'dev:pageText': (tabId: TabId) => { contentType: string; text: string };
 
@@ -377,6 +389,13 @@ export const UI_CHANNELS: readonly InvokeChannel[] = [
   'dev:emulate',
   'dev:capture',
   'dev:pageText',
+  'dev:palette',
+  'dev:performance',
+  'dev:baseline',
+  'dev:compare',
+  'dev:console',
+  'dev:clearConsole',
+  'dev:multiView',
   'perf:metrics',
   'ext:list',
   'ext:load',

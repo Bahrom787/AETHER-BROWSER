@@ -33,7 +33,7 @@ const TOOLBAR_LABELS: Record<ToolbarItem, string> = {
   downloads: 'Downloads',
   split: 'Split View',
   ai: 'AI assistant',
-  devmode: 'Developer Mode',
+  devmode: 'Dev Studio',
   mode: 'Interface mode',
   palette: 'Command palette',
   menu: 'Menu',

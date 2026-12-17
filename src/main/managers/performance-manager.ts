@@ -1,6 +1,6 @@
 /**
  * Sleeping tabs and process metrics. A tab is only put to sleep when nothing would be lost:
- * it is not visible, not playing audio, not downloading, has no DevTools open, and its page
+ * it is not visible, not playing audio or video (even muted), not downloading, has no DevTools open, and its page
  * did not refuse to unload (a beforeunload handler keeps it awake).
  */
 import { app } from 'electron';
@@ -26,6 +26,8 @@ export interface SleepCandidate {
   lastActiveAt: number;
   visible: boolean;
   audible: boolean;
+  /** Video or audio playing, even muted. */
+  mediaPlaying?: boolean;
   downloading: boolean;
   devtools: boolean;
   sleeping: boolean;
@@ -37,7 +39,7 @@ export function tabsToSleep(candidates: SleepCandidate[], thresholdMinutes: numb
   if (thresholdMinutes <= 0) return [];
   const limit = thresholdMinutes * 60_000;
   return candidates
-    .filter((t) => !t.sleeping && !t.visible && !t.audible && !t.downloading && !t.devtools && now - t.lastActiveAt >= limit)
+    .filter((t) => !t.sleeping && !t.visible && !t.audible && !t.mediaPlaying && !t.downloading && !t.devtools && now - t.lastActiveAt >= limit)
     .map((t) => t.id);
 }
 
@@ -69,6 +71,7 @@ export class PerformanceManager {
         lastActiveAt: t.lastActiveAt,
         visible: visible.has(t.id),
         audible: t.audible || Boolean(wc?.isCurrentlyAudible()),
+        mediaPlaying: t.mediaPlaying,
         downloading: wc ? this.downloads.hasActiveDownloadFrom(wc.id) : false,
         devtools: Boolean(wc?.isDevToolsOpened()),
         sleeping: t.sleeping,

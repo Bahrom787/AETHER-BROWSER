@@ -39,7 +39,7 @@ export function AiPanel() {
       text: action?.prompt ?? '',
       nonce: Date.now(),
       attachTabId: action?.page ? pending.tabId : null,
-      selection: !action?.page && pending.text ? { text: pending.text, tabId: pending.tabId } : null,
+      selection: !action?.page && pending.text ? { text: pending.text, tabId: pending.tabId, label: pending.label } : null,
     });
     setView('chat');
     useUi.getState().set({ pendingAiText: null });

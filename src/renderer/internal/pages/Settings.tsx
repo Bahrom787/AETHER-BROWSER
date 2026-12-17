@@ -878,8 +878,8 @@ function Developer() {
   const update = useCore((s) => s.updateSettings);
   if (!settings) return null;
   return (
-    <Section title="Developer Mode" description="Adds the Developer Mode button to the toolbar. The panel has page info, an accessibility check, temporary CSS, responsive sizes and more.">
-      <Field label="Enable Developer Mode">
+    <Section title="Dev Studio" description="Adds the Dev Studio button to the toolbar. The panel has page info with SEO and Open Graph tags, console errors, speed figures, an accessibility check, temporary CSS, responsive sizes, visual comparison, colour tools and more.">
+      <Field label="Show Dev Studio">
         <Toggle
           checked={settings.developer.enabled}
           onChange={(enabled) => {

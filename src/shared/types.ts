@@ -29,6 +29,8 @@ export interface TabState {
   groupId: GroupId | null;
   muted: boolean;
   audible: boolean;
+  /** A video or audio element is playing, even without sound. Such tabs never sleep. */
+  mediaPlaying: boolean;
   /** The tab has no live renderer process: it was restored lazily or put to sleep. */
   sleeping: boolean;
   crashed: boolean;
@@ -42,7 +44,18 @@ export interface TabState {
   /** The page itself requested fullscreen (HTML5 Fullscreen API, e.g. a video player). */
   htmlFullscreen: boolean;
   /** Device emulation for responsive design mode. */
-  emulation: { width: number; height: number; scale: number; mobile: boolean } | null;
+  emulation: Emulation | null;
+}
+
+export interface Emulation {
+  width: number;
+  height: number;
+  scale: number;
+  mobile: boolean;
+  /** Shrink the emulated screen to fit the tab's area instead of cutting it off. */
+  fit?: boolean;
+  /** How much it is shrunk now (1 = actual size). */
+  zoom?: number;
 }
 
 export interface TabGroup {
@@ -216,7 +229,56 @@ export interface PageInfo {
   cookies: number;
   zoom: number;
   timing: Record<string, number> | null;
-  meta: { description: string | null; generator: string | null; lang: string | null; viewport: string | null };
+  meta: PageMeta;
+}
+
+export interface PageMeta {
+  description: string | null;
+  generator: string | null;
+  lang: string | null;
+  viewport: string | null;
+  robots: string | null;
+  themeColor: string | null;
+  author: string | null;
+  keywords: string | null;
+  canonical: string | null;
+  manifest: string | null;
+  icons: string[];
+  /** Open Graph, article and Twitter card tags. */
+  social: { key: string; value: string }[];
+}
+
+export interface PaletteColor {
+  color: string;
+  count: number;
+  uses: ('text' | 'background' | 'border')[];
+}
+
+export interface PagePerformance {
+  lcp: number | null;
+  cls: number;
+  fcp: number | null;
+  domNodes: number;
+  heapUsed: number | null;
+  resources: Record<string, { count: number; bytes: number; slowest: number }>;
+}
+
+export interface VisualDiff {
+  changedPixels: number;
+  changedRatio: number;
+  sizeChanged: boolean;
+  width: number;
+  height: number;
+  diffDataUrl: string;
+  currentDataUrl: string;
+}
+
+export interface ConsoleEntry {
+  level: 'error' | 'warning';
+  message: string;
+  source: string;
+  line: number;
+  at: number;
 }
 
 export interface A11yIssue {

@@ -40,7 +40,7 @@ export interface ChatPrefill {
   /** Attach this tab's page text. */
   attachTabId?: string | null;
   /** Attach text the user selected on a page. */
-  selection?: { text: string; tabId: string | null } | null;
+  selection?: { text: string; tabId: string | null; label?: string | undefined } | null;
 }
 
 export interface ChatViewProps {
@@ -316,7 +316,7 @@ export function ChatView({ chat, connection, pageTabs, onEditConnection, prefill
     if (!prefill) return;
     setInput(prefill.text);
     if (prefill.attachTabId) void attachPage({ id: prefill.attachTabId });
-    if (prefill.selection) attachSelection(prefill.selection.text, prefill.selection.tabId);
+    if (prefill.selection) attachSelection(prefill.selection.text, prefill.selection.tabId, prefill.selection.label);
     requestAnimationFrame(() => inputRef.current?.focus());
   }, [prefill?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -332,7 +332,7 @@ export function ChatView({ chat, connection, pageTabs, onEditConnection, prefill
   const remote = provider ? networkOfUrl(provider.baseUrl) !== 'this-device' : false;
   const lastAnswerId = [...chat.messages].reverse().find((m) => m.role === 'assistant')?.id;
 
-  const attachSelection = (text: string, tabId: string | null) => {
+  const attachSelection = (text: string, tabId: string | null, label?: string) => {
     const tab = tabId ? useCore.getState().snapshot?.tabs.find((t) => t.id === tabId) : undefined;
     const prepared = prepareContext(text, redact);
     setContexts((list) => [
@@ -340,11 +340,11 @@ export function ChatView({ chat, connection, pageTabs, onEditConnection, prefill
       {
         key: 'selection',
         kind: 'page',
-        label: `Selected text${tab ? ` from ${hostOf(tab.url)}` : ''}`,
+        label: label ?? `Selected text${tab ? ` from ${hostOf(tab.url)}` : ''}`,
         preview: prepared.text,
         redactions: prepared.redactions,
         injection: prepared.injection,
-        content: wrapUntrusted('web page', { Title: tab?.title ?? '', URL: tab?.url ?? '', Part: 'text selected by the user' }, prepared.text),
+        content: wrapUntrusted('web page', { Title: tab?.title ?? '', URL: tab?.url ?? '', Part: label ?? 'text selected by the user' }, prepared.text),
       },
     ]);
   };

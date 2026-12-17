@@ -15,7 +15,8 @@ export type AiActionId =
   | 'page-summarize'
   | 'page-key-ideas'
   | 'page-notes'
-  | 'page-docs';
+  | 'page-docs'
+  | 'dev-diagnose';
 
 export interface AiAction {
   id: AiActionId;
@@ -26,6 +27,8 @@ export interface AiAction {
   mode: string | null;
   /** Attaches the whole page instead of the selected text. */
   page: boolean;
+  /** Shown in the page context menu (Dev Studio's own action is not). */
+  menu?: boolean;
 }
 
 export const AI_ACTIONS: readonly AiAction[] = [
@@ -40,6 +43,14 @@ export const AI_ACTIONS: readonly AiAction[] = [
   { id: 'page-summarize', label: 'Summarize this article', prompt: 'Summarize this article.', mode: 'summarize', page: true },
   { id: 'page-key-ideas', label: 'Find the key ideas', prompt: 'List the key ideas of this page.', mode: null, page: true },
   { id: 'page-notes', label: 'Make study notes', prompt: 'Make structured study notes from this page.', mode: 'study', page: true },
+  {
+    id: 'dev-diagnose',
+    label: 'Explain with AI',
+    prompt: 'Explain these errors or findings, what most likely causes them, and how to fix them.',
+    mode: 'coding',
+    page: false,
+    menu: false,
+  },
   { id: 'page-docs', label: 'Analyze this documentation', prompt: 'Analyze this documentation: what it covers, the main APIs or steps, and anything unclear.', mode: 'research', page: true },
 ];
 
