@@ -7,6 +7,7 @@ import type { AiConnectionStatus, AiDetectedServer, AiErrorCode, AiMetrics, AiRe
 import type { Chat, ChatFolder, ChatSave, ChatSummary } from './ai-chat';
 import type { CommandId } from './commands';
 import type { UiMode } from './fullscreen';
+import type { ReaderArticle, ReaderArticleSummary } from './reader';
 import type { Settings, SettingsPatch } from './settings';
 import type {
   A11yIssue,
@@ -222,6 +223,16 @@ export interface InvokeMap {
   'dev:capture': (tabId: TabId) => string | null;
   'dev:pageText': (tabId: TabId) => { contentType: string; text: string };
 
+  /** Opens the tab's article in reader mode, or says why it cannot. */
+  'reader:open': (tabId: TabId) => { ok: true; id: string } | { ok: false; reason: string };
+  'reader:get': (id: string) => ReaderArticle | null;
+  'reader:setSaved': (id: string, saved: boolean) => ReaderArticle;
+  'reader:setNotes': (id: string, notes: string) => void;
+  'reader:list': () => ReaderArticleSummary[];
+  'reader:delete': (id: string) => void;
+  /** Opens the assistant with the article attached and the action's prompt; nothing is sent. */
+  'reader:ask': (id: string, action: AiActionId) => void;
+
   'perf:metrics': () => ProcessMetric[];
 
   'ext:list': () => ExtensionInfo[];
@@ -396,6 +407,7 @@ export const UI_CHANNELS: readonly InvokeChannel[] = [
   'dev:console',
   'dev:clearConsole',
   'dev:multiView',
+  'reader:open',
   'perf:metrics',
   'ext:list',
   'ext:load',
@@ -488,6 +500,12 @@ export const INTERNAL_CHANNELS: readonly InvokeChannel[] = [
   'chats:folderCreate',
   'chats:folderRename',
   'chats:folderDelete',
+  'reader:get',
+  'reader:setSaved',
+  'reader:setNotes',
+  'reader:list',
+  'reader:delete',
+  'reader:ask',
   'perf:metrics',
   'ext:list',
   'ext:load',
@@ -523,7 +541,8 @@ export const INTERNAL_EVENTS: readonly EventChannel[] = ['state', 'settings', 'd
 
 /**
  * Internal-page channels that only some pages may call. Chats, page text and AI requests are
- * for the AI page; API keys are for the AI page and Settings. Other internal pages get none.
+ * for the AI page; saved articles for the reader page; API keys are for the AI page and
+ * Settings. Other internal pages get none.
  */
 export const PAGE_ONLY_CHANNELS: Partial<Record<InvokeChannel, readonly string[]>> = {
   'ai:chat': ['ai'],
@@ -538,6 +557,12 @@ export const PAGE_ONLY_CHANNELS: Partial<Record<InvokeChannel, readonly string[]
   'chats:folderCreate': ['ai'],
   'chats:folderRename': ['ai'],
   'chats:folderDelete': ['ai'],
+  'reader:get': ['reader'],
+  'reader:setSaved': ['reader'],
+  'reader:setNotes': ['reader'],
+  'reader:list': ['reader'],
+  'reader:delete': ['reader'],
+  'reader:ask': ['reader'],
   'ai:setKey': ['ai', 'settings'],
   'ai:removeKey': ['ai', 'settings'],
   'ai:hasKey': ['ai', 'settings'],

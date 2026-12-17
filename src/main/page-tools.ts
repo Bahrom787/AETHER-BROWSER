@@ -8,11 +8,13 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { A11yIssue, PageInfo, PageMeta, PagePerformance, PaletteColor, VisualDiff } from '@shared/types';
 import { diffBitmaps, type Bitmap } from './visual-diff';
+import { readerScript, type ExtractResult } from './reader-extract';
 import type { TabManager } from './managers/tab-manager';
 import type { SessionManager } from './managers/session-manager';
 import { hostOf } from '@shared/url';
 
 const ISOLATED_WORLD = 1001;
+let readerSource: string | undefined;
 
 async function runIsolated<T>(wc: WebContents, code: string): Promise<T> {
   return (await wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code }], false)) as T;
@@ -361,6 +363,16 @@ export class PageTools {
   }
 
   /** Reads the visible text of the page. Only called on an explicit user action. */
+  /** Finds the page's main article for reader mode (see reader-extract.ts). */
+  async article(tabId: string): Promise<{ url: string; result: ExtractResult }> {
+    const wc = this.wc(tabId);
+    const url = wc.getURL();
+    if (!/^https?:/.test(url)) return { url, result: { found: false, looksLikeArticle: false, noArchive: false } };
+    readerSource ??= readerScript();
+    const result = await runIsolated<ExtractResult | null>(wc, readerSource);
+    return { url, result: result ?? { found: false, looksLikeArticle: false, noArchive: false } };
+  }
+
   async pageText(tabId: string, maxChars: number): Promise<{ title: string; url: string; text: string; truncated: boolean; contentType: string }> {
     const wc = this.wc(tabId);
     const url = wc.getURL();

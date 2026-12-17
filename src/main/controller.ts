@@ -11,7 +11,7 @@ import { COMMAND_IDS, findCommandForInput } from '@shared/commands';
 import type { BrowserSnapshot, SplitMode, SuggestionItem } from '@shared/types';
 import { appearanceExportSchema, effectiveKeybindings, settingsSchema, type Settings } from '@shared/settings';
 import { UI_MODES, type UiMode } from '@shared/fullscreen';
-import { NEW_TAB_URL, buildSearchUrl, isAllowedTabUrl, normalizeInput } from '@shared/url';
+import { NEW_TAB_URL, buildSearchUrl, hostOf, isAllowedTabUrl, normalizeInput } from '@shared/url';
 import { fuzzyMatch } from '@shared/fuzzy';
 import { AppDatabase } from './db/database';
 import { Broadcaster } from './broadcaster';
@@ -39,6 +39,7 @@ import { showPageMenu, showTabMenu, type ContextMenuDeps } from './context-menu'
 import { buildAppMenu } from './app-menu';
 import { installProtocol, wallpaperDir } from './protocol';
 import { debugLog } from './paths';
+import { ReaderManager } from './reader-manager';
 
 const SESSION_KEY = 'session';
 const GROUP_COLORS = ['#7c9cff', '#34d399', '#f472b6', '#fbbf24', '#a78bfa', '#22d3ee', '#fb7185'];
@@ -84,6 +85,7 @@ const MAIN_COMMANDS = new Set<CommandId>([
   'settings.open',
   'studio.open',
   'ai.open',
+  'reader.toggle',
   'workspace.next',
   'workspace.previous',
   'split.close',
@@ -116,6 +118,7 @@ export class AetherController {
   readonly extensionPanel: ExtensionPanel;
   readonly ai: AiManager;
   readonly chats: ChatStore;
+  readonly reader: ReaderManager;
   readonly tools: PageTools;
   window: BrowserWindow | null = null;
   private stateTimer: NodeJS.Timeout | null = null;
@@ -153,6 +156,7 @@ export class AetherController {
     });
     this.ai = new AiManager(this.db, this.settings, this.broadcaster);
     this.chats = new ChatStore(this.db);
+    this.reader = new ReaderManager(this.db);
     this.tools = new PageTools(this.tabs, this.sessions);
   }
 
@@ -238,6 +242,10 @@ export class AetherController {
       tools: this.tools,
       window: () => this.window,
       bookmarkToggle: (url, title, tabId) => this.bookmarks.toggle(url, title, this.model.getTab(tabId)?.profileId ?? this.activeProfileId()),
+      openReader: (tabId) =>
+        void this.openReader(tabId).then((r) => {
+          if (!r.ok) this.broadcaster.toUi('notice', { id: randomUUID(), kind: 'info', message: r.reason });
+        }),
     };
   }
 
@@ -298,6 +306,25 @@ export class AetherController {
       if (own) return own.profileId;
     }
     return this.activeProfileId();
+  }
+
+  /** Finds the tab's article and shows it at aether://reader in the same tab. */
+  async openReader(tabId: string): Promise<{ ok: true; id: string } | { ok: false; reason: string }> {
+    const t = this.model.getTab(tabId);
+    if (!t || t.sleeping || t.crashed) return { ok: false, reason: 'Open the page first.' };
+    if (!/^https?:/.test(t.url)) return { ok: false, reason: 'Reader mode works on web pages.' };
+    let extracted;
+    try {
+      extracted = await this.tools.article(tabId);
+    } catch (error) {
+      debugLog('reader', String(error));
+      return { ok: false, reason: 'The page could not be read. Try again once it has loaded.' };
+    }
+    if (extracted.result.error) debugLog('reader', extracted.result.error);
+    const article = this.reader.add(t.profileId, extracted.url, extracted.result);
+    if (!article) return { ok: false, reason: 'No article was found on this page.' };
+    this.tabs.navigate(tabId, `aether://reader/?id=${encodeURIComponent(article.id)}`, true);
+    return { ok: true, id: article.id };
   }
 
   activeProfileId(): string {
@@ -458,6 +485,19 @@ export class AetherController {
       case 'ai.open':
         open('aether://ai/');
         break;
+      case 'reader.toggle': {
+        const active = this.model.activeTab();
+        if (!active) break;
+        if (active.url.startsWith('aether://reader/')) {
+          const article = this.reader.get(active.profileId, new URL(active.url).searchParams.get('id') ?? '');
+          if (article) this.tabs.navigate(active.id, article.url, false);
+          break;
+        }
+        void this.openReader(active.id).then((r) => {
+          if (!r.ok) this.broadcaster.toUi('notice', { id: randomUUID(), kind: 'info', message: r.reason });
+        });
+        break;
+      }
       case 'workspace.next':
       case 'workspace.previous': {
         const list = [...this.model.workspaces].sort((a, b) => a.order - b.order);
@@ -1062,6 +1102,25 @@ export class AetherController {
     router.handle('dev:pageText', async (_s, id) => {
       const result = await this.tools.pageText(tab(id), 2_000_000);
       return { contentType: result.contentType, text: result.text };
+    });
+
+    router.handle('reader:open', (_s, id) => this.openReader(tab(id)));
+    router.handle('reader:get', (s, id) => this.reader.get(pf(s), str(id, 64)));
+    router.handle('reader:setSaved', (s, id, saved) => this.reader.setSaved(pf(s), str(id, 64), bool(saved)));
+    router.handle('reader:setNotes', (s, id, notes) => this.reader.setNotes(pf(s), str(id, 64), str(notes, 50_000)));
+    router.handle('reader:list', (s) => this.reader.list(pf(s)));
+    router.handle('reader:delete', (s, id) => this.reader.delete(pf(s), str(id, 64)));
+    router.handle('reader:ask', (s, id, action) => {
+      const article = this.reader.text(pf(s), str(id, 64));
+      if (!article) throw new Error('This article is no longer open.');
+      const kind = oneOf(action, ['article-summarize', 'article-key-ideas', 'explain', 'translate-ru', 'translate-en', 'translate-uz', 'ask'] as const);
+      this.broadcaster.toUi('context:action', {
+        kind: 'ai',
+        action: kind,
+        text: article.text.slice(0, this.settings.get().ai.maxPageCharacters),
+        tabId: this.tabIdOf(s.contents),
+        label: `Article “${article.title.slice(0, 80)}” from ${hostOf(article.url)}`,
+      });
     });
 
     router.handle('perf:metrics', () => this.performance.metrics());

@@ -34,3 +34,13 @@ browser's start.
 | remark-math + rehype-katex | 6.0.0 / 7.0.1 | MIT | `$…$` and `$$…$$` formulas. Rendered with `trust: false` and `throwOnError: false`. |
 | katex | 0.19.1 | MIT (fonts SIL OFL 1.1) | Formula layout. Forced to 0.19.1 with an `overrides` entry because rehype-katex 7.0.1 pulls in 0.16.x, which has advisory GHSA-238p-pmpm-9mq7. |
 | rehype-highlight (lowlight, highlight.js) | 7.0.2 (3.3.0, 11.11.2) | MIT (highlight.js BSD-3-Clause) | Code highlighting with the "common" language set, coloured from the theme's own variables. Language detection is off, which keeps long answers fast. |
+
+## Reader mode (stage 5)
+
+| Library | Version | Licence | Why |
+| --- | --- | --- | --- |
+| @mozilla/readability | 0.6.0 | Apache-2.0 | Finds the main article on a page (the same code as Firefox Reader View). Its source is bundled as text into the main process build, with its licence header, and runs inside the page's isolated world on a copy of the document. It is a dev dependency because nothing loads it at run time in Node. |
+
+The reader never inserts page HTML: the script returns a tree of allowed elements, the main
+process checks it again (`cleanNodes` in `src/shared/reader.ts`) and the reader page renders it
+as React elements. Search uses the browser's CSS Custom Highlight API, so no library is needed.

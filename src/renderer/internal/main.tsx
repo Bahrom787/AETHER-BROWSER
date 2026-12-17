@@ -24,6 +24,7 @@ const pages: Record<InternalPage, ReturnType<typeof lazy>> = {
   json: lazy(() => import('./pages/JsonViewer')),
   performance: lazy(() => import('./pages/Performance')),
   extensions: lazy(() => import('./pages/Extensions')),
+  reader: lazy(() => import('./pages/Reader')),
 };
 
 const Page = pages[page];

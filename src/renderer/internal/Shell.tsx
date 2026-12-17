@@ -16,6 +16,7 @@ const TITLES: Partial<Record<InternalPage, string>> = {
   about: 'About Aether',
   performance: 'Performance',
   extensions: 'Extensions',
+  reader: 'Reader',
 };
 
 /** Pages that talk to the browser: they follow the live theme and settings. */

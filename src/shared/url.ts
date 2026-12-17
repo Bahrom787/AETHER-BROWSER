@@ -37,6 +37,7 @@ export const INTERNAL_PAGES = [
   'json',
   'performance',
   'extensions',
+  'reader',
 ] as const;
 export type InternalPage = (typeof INTERNAL_PAGES)[number];
 

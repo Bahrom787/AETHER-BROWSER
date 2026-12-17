@@ -16,6 +16,7 @@ export interface ContextMenuDeps {
   tools: PageTools;
   window: () => BrowserWindow | null;
   bookmarkToggle: (url: string, title: string, tabId: string) => boolean;
+  openReader: (tabId: string) => void;
 }
 
 function truncate(text: string, max = 28): string {
@@ -104,6 +105,7 @@ export function buildPageMenu(deps: ContextMenuDeps, tabId: string, wc: WebConte
       { label: 'Reload', click: () => tabs.reload(tabId, false) },
       { type: 'separator' },
       { label: 'Bookmark this page', click: () => deps.bookmarkToggle(url, wc.getTitle(), tabId) },
+      { label: 'Open in reader mode', enabled: /^https?:/.test(url), click: () => deps.openReader(tabId) },
       { label: 'Save page as…', click: () => wc.downloadURL(url), enabled: /^https?:/.test(url) },
       { label: 'Print…', click: () => wc.print() },
       { label: 'Take screenshot', click: () => void deps.tools.screenshot(tabId, false).then((r) => r && broadcaster.toUi('notice', { id: `shot-${Date.now()}`, kind: 'success', message: `Screenshot saved to ${r.path}` })) },

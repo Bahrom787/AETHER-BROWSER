@@ -69,6 +69,16 @@ All notable changes to Aether Browser are listed here. The format follows
   robots, manifest and icon tags with a link preview. "Explain with AI" on console messages,
   speed figures and accessibility findings opens the assistant with them attached; nothing is
   sent until you press Send. Network requests stay in the standard DevTools.
+- Reader mode (Ctrl+Alt+R / ⌘⌥R, the book button in the toolbar, or "Open in reader mode" in the
+  page menu): the article without navigation and ads, with text size, font, line height, width
+  and light, dark or sepia colours; contents from the headings; search in the article;
+  notes; "Save offline" into a reading list at `aether://reader/`; a bookmark of the original
+  page; Focus, which hides the interface with Immersive mode and brings it back; and Summarize,
+  Key ideas or Translate (Russian, English, Uzbek) with your AI connection, which attach the
+  article to the assistant and wait for you to press Send. The reader reads only what the page
+  already shows you; pages that ask not to be archived (robots `noarchive`) are not saved.
+- Database schema v4: a table for saved articles, per profile. The database is copied to
+  `aether.db.backup-v3` before the upgrade.
 
 ### Changed
 - History, address bar suggestions, top sites, bookmarks and site permissions now belong to a

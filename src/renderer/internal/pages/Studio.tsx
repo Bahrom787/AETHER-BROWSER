@@ -30,6 +30,7 @@ const TOOLBAR_LABELS: Record<ToolbarItem, string> = {
   home: 'Home',
   address: 'Address bar',
   bookmark: 'Bookmark star',
+  reader: 'Reader mode',
   downloads: 'Downloads',
   split: 'Split View',
   ai: 'AI assistant',

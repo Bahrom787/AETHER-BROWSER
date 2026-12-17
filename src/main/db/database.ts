@@ -116,6 +116,21 @@ const MIGRATIONS: string[] = [
      created_at INTEGER NOT NULL,
      PRIMARY KEY (chat_id, position)
    );`,
+  // v4: articles saved from reader mode for offline reading, per profile.
+  `CREATE TABLE reader_articles (
+     id TEXT PRIMARY KEY,
+     profile_id TEXT NOT NULL,
+     url TEXT NOT NULL,
+     title TEXT NOT NULL,
+     site_name TEXT,
+     excerpt TEXT,
+     data TEXT NOT NULL,
+     notes TEXT NOT NULL DEFAULT '',
+     saved_at INTEGER NOT NULL,
+     created_at INTEGER NOT NULL
+   );
+   CREATE INDEX reader_articles_profile ON reader_articles(profile_id, saved_at DESC);
+   CREATE INDEX reader_articles_url ON reader_articles(profile_id, url);`,
 ];
 
 /** Newest schema version this build knows. */

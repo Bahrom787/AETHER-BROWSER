@@ -46,6 +46,7 @@ export const TOOLBAR_ITEMS = [
   'home',
   'address',
   'bookmark',
+  'reader',
   'downloads',
   'split',
   'ai',
@@ -131,7 +132,7 @@ export const appearanceSchema = z.object({
   tabLayout: z.enum(TAB_LAYOUTS).default('left'),
   windowControls: z.enum(['native', 'left', 'right']).default('native'),
   nativeMaterial: z.enum(['auto', 'mica', 'acrylic', 'vibrancy', 'none']).default('auto'),
-  toolbarItems: z.array(z.enum(TOOLBAR_ITEMS)).default(['back', 'forward', 'reload', 'address', 'bookmark', 'split', 'ai', 'mode', 'menu']),
+  toolbarItems: z.array(z.enum(TOOLBAR_ITEMS)).default(['back', 'forward', 'reload', 'address', 'bookmark', 'reader', 'split', 'ai', 'mode', 'menu']),
   pageCornerRadius: z.number().int().min(0).max(24).default(10),
   customThemes: z.array(themeSchema).max(50).default([]),
 });
@@ -327,6 +328,15 @@ export const settingsSchema = z.object({
     })
     .default({ enabled: false, projects: [] }),
   dashboard: dashboardSchema.default(() => dashboardSchema.parse({})),
+  reader: z
+    .object({
+      theme: z.enum(['auto', 'light', 'dark', 'sepia']).default('auto'),
+      font: z.enum(['serif', 'sans', 'mono']).default('serif'),
+      fontSize: z.number().min(13).max(32).default(19),
+      lineHeight: z.number().min(1.2).max(2.4).default(1.65),
+      width: z.number().min(420).max(1200).default(700),
+    })
+    .default({ theme: 'auto', font: 'serif', fontSize: 19, lineHeight: 1.65, width: 700 }),
   extensions: z
     .object({ paths: z.array(z.string().max(4096)).max(50).default([]) })
     .default({ paths: [] }),

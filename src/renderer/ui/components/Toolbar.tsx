@@ -4,6 +4,7 @@
 import {
   ArrowLeft,
   ArrowRight,
+  BookOpen,
   Bot,
   Columns2,
   Command,
@@ -92,6 +93,13 @@ export function Toolbar({ tab, compact }: { tab: TabState | null; compact: boole
           active: bookmarked,
           disabled: !tab || tab.url.startsWith('aether://'),
         });
+      case 'reader': {
+        const inReader = Boolean(tab?.url.startsWith('aether://reader/?'));
+        return button('reader', inReader ? 'Leave reader mode' : 'Reader mode', <BookOpen />, () => void call('command:run', 'reader.toggle'), {
+          active: inReader,
+          disabled: !tab || (!inReader && !/^https?:/.test(tab.url)),
+        });
+      }
       case 'downloads':
         return button('downloads', 'Downloads', <Download />, () => ui.togglePanel('downloads'), { active: ui.sidePanel === 'downloads', badge: activeDownloads });
       case 'split':

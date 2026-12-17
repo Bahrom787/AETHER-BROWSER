@@ -16,6 +16,8 @@ export type AiActionId =
   | 'page-key-ideas'
   | 'page-notes'
   | 'page-docs'
+  | 'article-summarize'
+  | 'article-key-ideas'
   | 'dev-diagnose';
 
 export interface AiAction {
@@ -43,6 +45,8 @@ export const AI_ACTIONS: readonly AiAction[] = [
   { id: 'page-summarize', label: 'Summarize this article', prompt: 'Summarize this article.', mode: 'summarize', page: true },
   { id: 'page-key-ideas', label: 'Find the key ideas', prompt: 'List the key ideas of this page.', mode: null, page: true },
   { id: 'page-notes', label: 'Make study notes', prompt: 'Make structured study notes from this page.', mode: 'study', page: true },
+  { id: 'article-summarize', label: 'Summarize the article', prompt: 'Summarize this article.', mode: 'summarize', page: false, menu: false },
+  { id: 'article-key-ideas', label: 'Key ideas', prompt: 'List the key ideas of this article.', mode: 'summarize', page: false, menu: false },
   {
     id: 'dev-diagnose',
     label: 'Explain with AI',

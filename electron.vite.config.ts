@@ -44,6 +44,9 @@ export default defineConfig({
   main: {
     resolve: { alias },
     build: {
+      // Readability's source is bundled as text (it runs inside pages, not in Node), so it
+      // must not be left as a runtime import like other dependencies.
+      externalizeDeps: { exclude: ['@mozilla/readability'] },
       rolldownOptions: {
         input: { index: resolve(__dirname, 'src/main/index.ts') },
       },
