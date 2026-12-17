@@ -1,26 +1,36 @@
 /**
  * AI Assistant backend. Requests go out from the main process only when the user sends a
- * message in the assistant panel. API keys are encrypted with the OS keychain through
- * Electron's safeStorage and never reach a renderer. Page text is only read when the user
- * explicitly asks for it (the UI asks for confirmation first by default).
+ * message in the assistant or checks a connection. API keys and tokens are encrypted with the
+ * OS keychain through Electron's safeStorage and never reach a renderer, a log or the settings
+ * file. Page text is only read when the user explicitly asks for it (the UI asks first).
  */
 import { net, safeStorage } from 'electron';
+import type { AiConnectionStatus, AiDetectedServer, AiMetrics } from '@shared/ai';
 import type { AiChatRequest } from '@shared/ipc';
 import type { AppDatabase } from '../db/database';
 import type { Broadcaster } from '../broadcaster';
 import type { SettingsManager } from '../managers/settings-manager';
-import { buildChatRequest, buildModelsRequest, parseModels, parseStreamData, SseParser, validateBaseUrl } from './providers';
+import { AiClient } from './client';
 
 const KEY_PREFIX = 'ai.key.';
 
 export class AiManager {
-  private controllers = new Map<string, AbortController>();
+  private readonly client: AiClient;
 
   constructor(
     private readonly db: AppDatabase,
     private readonly settings: SettingsManager,
     private readonly broadcaster: Broadcaster,
-  ) {}
+  ) {
+    this.client = new AiClient({
+      // Electron's net stack uses the system's certificate store and proxy settings.
+      fetch: (url, init) => net.fetch(url, init),
+      provider: (id) => this.settings.get().ai.providers.find((p) => p.id === id),
+      getKey: (id) => this.getKey(id),
+      emit: (event) => this.broadcaster.toUi('ai:stream', event),
+      emitStatus: (status) => this.broadcaster.toAll('ai:status', status),
+    });
+  }
 
   encryptionAvailable(): boolean {
     return safeStorage.isEncryptionAvailable();
@@ -54,69 +64,41 @@ export class AiManager {
     }
   }
 
-  private provider(providerId: string) {
-    const provider = this.settings.get().ai.providers.find((p) => p.id === providerId);
-    if (!provider) throw new Error('Provider not found. Add it in Settings → AI Assistant.');
-    return { ...provider, baseUrl: validateBaseUrl(provider.baseUrl) };
+  async listModels(providerId: string): Promise<string[]> {
+    const status = await this.client.check(providerId);
+    if (status.state !== 'online' && status.state !== 'no-models') throw new Error(status.message ?? 'The server did not answer.');
+    return status.models.map((m) => m.id);
   }
 
-  async listModels(providerId: string): Promise<string[]> {
-    const provider = this.provider(providerId);
-    const request = buildModelsRequest(provider.kind, provider.baseUrl, this.getKey(providerId));
-    const response = await net.fetch(request.url, { method: request.method, headers: request.headers });
-    if (!response.ok) throw new Error(`The provider answered ${response.status} ${response.statusText}`);
-    return parseModels(provider.kind, await response.json());
+  check(providerId: string): Promise<AiConnectionStatus> {
+    return this.client.check(providerId);
+  }
+
+  status(providerId: string): AiConnectionStatus | null {
+    return this.client.lastStatus(providerId) ?? null;
+  }
+
+  watch(providerId: string | null): void {
+    this.client.watch(providerId);
+  }
+
+  detectLocal(): Promise<AiDetectedServer[]> {
+    return this.client.detectLocal();
+  }
+
+  metrics(): AiMetrics {
+    return this.client.metrics();
   }
 
   chat(request: AiChatRequest): void {
-    const send = (event: Parameters<Broadcaster['toUi']>[1]) => this.broadcaster.toUi('ai:stream', event as never);
-    void (async () => {
-      const controller = new AbortController();
-      this.controllers.set(request.requestId, controller);
-      try {
-        const provider = this.provider(request.providerId);
-        const http = buildChatRequest(
-          provider.kind,
-          provider.baseUrl,
-          this.getKey(provider.id),
-          provider.model,
-          request.messages.slice(-40).map((m) => ({ role: m.role, content: m.content.slice(0, 200_000) })),
-        );
-        const response = await net.fetch(http.url, {
-          method: http.method,
-          headers: http.headers,
-          body: http.body,
-          signal: controller.signal,
-        });
-        if (!response.ok || !response.body) {
-          const text = await response.text().catch(() => '');
-          throw new Error(`The provider answered ${response.status}: ${text.slice(0, 300)}`);
-        }
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        const parser = new SseParser();
-        let finished = false;
-        while (!finished) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          for (const data of parser.push(decoder.decode(value, { stream: true }))) {
-            const parsed = parseStreamData(provider.kind, data);
-            if (parsed.error) throw new Error(parsed.error);
-            if (parsed.text) send({ requestId: request.requestId, type: 'delta', text: parsed.text });
-            if (parsed.done) finished = true;
-          }
-        }
-        send({ requestId: request.requestId, type: 'done' });
-      } catch (error) {
-        if (controller.signal.aborted) send({ requestId: request.requestId, type: 'done' });
-        else send({ requestId: request.requestId, type: 'error', message: error instanceof Error ? error.message : String(error) });
-      } finally {
-        this.controllers.delete(request.requestId);
-      }
-    })();
+    void this.client.chat(request);
   }
 
   cancel(requestId: string): void {
-    this.controllers.get(requestId)?.abort();
+    this.client.cancel(requestId);
+  }
+
+  dispose(): void {
+    this.client.dispose();
   }
 }

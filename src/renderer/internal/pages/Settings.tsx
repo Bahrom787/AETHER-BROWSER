@@ -20,14 +20,15 @@ import {
   Wrench,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { AI_PROVIDER_KINDS, DEFAULT_BASE_URLS, KEY_REQUIRED } from '@shared/ai';
+import { AI_PROVIDER_KINDS, KEY_OPTIONAL, KEY_REQUIRED, modelLabel, newProviderConfig, type AiConnectionStatus, type AiDetectedServer } from '@shared/ai';
+import { StartServerSteps, StatusDot, statusText } from '@common/ai-status';
 import { COMMANDS, acceleratorFromInput, formatAccelerator, type CommandId } from '@shared/commands';
 import { UI_MODES, type FullscreenPreset } from '@shared/fullscreen';
 import { effectiveKeybindings, type AiProviderConfig, type AiProviderKind } from '@shared/settings';
 import { BUILT_IN_THEMES } from '@shared/themes';
 import type { PermissionDecision, PermissionRecord } from '@shared/types';
 import { SEARCH_ENGINES } from '@shared/url';
-import { call, platform } from '@common/api';
+import { call, on, platform } from '@common/api';
 import { WORKSPACE_ICONS, NamedIcon } from '@common/Icon';
 import { useCore } from '@common/store';
 import { ColorInput, Field, Section, Select, Slider, Toggle } from '@common/ui';
@@ -564,7 +565,11 @@ function AiSettings() {
   const [draftKeys, setDraftKeys] = useState<Record<string, string>>({});
   const [encryption, setEncryption] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [statuses, setStatuses] = useState<Record<string, AiConnectionStatus>>({});
+  const [checking, setChecking] = useState<Record<string, boolean>>({});
+  const [detected, setDetected] = useState<AiDetectedServer[] | null>(null);
   const providers = settings?.ai.providers;
+  useEffect(() => on('ai:status', (s) => setStatuses((all) => ({ ...all, [s.providerId]: s }))), []);
   useEffect(() => {
     void call('ai:encryptionAvailable').then(setEncryption);
     if (!providers) return;
@@ -573,10 +578,22 @@ function AiSettings() {
   if (!settings) return null;
   const ai = settings.ai;
   const save = (next: AiProviderConfig[], active = ai.activeProviderId) => replace('ai', { ...ai, providers: next, activeProviderId: active }).catch((e) => setError(errorText(e)));
-  const add = (kind: AiProviderKind) => {
+  const add = (kind: AiProviderKind, baseUrl?: string) => {
     const id = `${kind}-${Math.random().toString(36).slice(2, 8)}`;
-    void save([...ai.providers, { id, kind, name: AI_PROVIDER_KINDS.find((p) => p.kind === kind)?.name ?? kind, baseUrl: DEFAULT_BASE_URLS[kind], model: '' }], ai.activeProviderId ?? id);
+    void save([...ai.providers, newProviderConfig(id, kind, baseUrl ? { baseUrl } : {})], ai.activeProviderId ?? id);
   };
+  const check = async (id: string) => {
+    setChecking((c) => ({ ...c, [id]: true }));
+    try {
+      const status = await call('ai:check', id);
+      setStatuses((all) => ({ ...all, [id]: status }));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setChecking((c) => ({ ...c, [id]: false }));
+    }
+  };
+  const update = (id: string, change: (p: AiProviderConfig) => AiProviderConfig) => void save(ai.providers.map((x) => (x.id === id ? change(x) : x)));
   return (
     <>
       <Section title="AI assistant" description="You pick the provider and the model. Aether only sends what you type, and a page’s text only when you choose to include it.">
@@ -600,6 +617,10 @@ function AiSettings() {
       <Section
         title="Providers"
         actions={
+          <div className="flex gap-2">
+          <button className="ae-btn subtle" onClick={() => void call('ai:detectLocal').then(setDetected).catch((e) => setError(errorText(e)))}>
+            Find local servers
+          </button>
           <select className="ae-input !w-48" value="" onChange={(e) => e.target.value && add(e.target.value as AiProviderKind)} aria-label="Add provider">
             <option value="">Add provider…</option>
             {AI_PROVIDER_KINDS.map((p) => (
@@ -608,9 +629,28 @@ function AiSettings() {
               </option>
             ))}
           </select>
+          </div>
         }
       >
         {error ? <div className="text-sm text-[var(--ae-danger)] mb-2">{error}</div> : null}
+        {detected ? (
+          <div className="text-sm py-2 flex flex-col gap-1.5">
+            {detected.length === 0 ? <span className="text-muted">No LM Studio, Ollama or llama.cpp server answered on this computer’s usual ports.</span> : null}
+            {detected.map((d) => {
+              const known = ai.providers.some((p) => p.baseUrl.replace(/\/+$/, '') === d.baseUrl);
+              return (
+                <div key={d.baseUrl} className="flex items-center gap-2">
+                  <span className="flex-1">
+                    {d.name} at {d.baseUrl} · {d.models.length} model{d.models.length === 1 ? '' : 's'}
+                  </span>
+                  <button className="ae-btn subtle" disabled={known} onClick={() => add(d.kind, d.baseUrl)}>
+                    {known ? 'Added' : 'Add'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
         {ai.providers.length === 0 ? <div className="text-sm text-muted py-3">No providers yet.</div> : null}
         {ai.providers.map((p) => (
           <div key={p.id} className="py-3 border-b border-ae-border last:border-0 flex flex-col gap-2">
@@ -631,16 +671,72 @@ function AiSettings() {
               </button>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <input className="ae-input" defaultValue={p.baseUrl} placeholder="Server address" onBlur={(e) => void save(ai.providers.map((x) => (x.id === p.id ? { ...x, baseUrl: e.target.value.trim() } : x)))} />
-              <input className="ae-input" defaultValue={p.model} placeholder="Model" onBlur={(e) => void save(ai.providers.map((x) => (x.id === p.id ? { ...x, model: e.target.value.trim() } : x)))} />
+              <input className="ae-input" defaultValue={p.baseUrl} placeholder="Server address" aria-label="Server address" onBlur={(e) => update(p.id, (x) => ({ ...x, baseUrl: e.target.value.trim() }))} />
+              {statuses[p.id]?.models.length ? (
+                <select className="ae-input" value={p.model} aria-label="Model" onChange={(e) => update(p.id, (x) => ({ ...x, model: e.target.value }))}>
+                  {!statuses[p.id]!.models.some((m) => m.id === p.model) ? <option value={p.model}>{p.model || 'Choose a model'}</option> : null}
+                  {statuses[p.id]!.models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {modelLabel(m)}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input className="ae-input" key={p.model} defaultValue={p.model} placeholder="Model" aria-label="Model" onBlur={(e) => update(p.id, (x) => ({ ...x, model: e.target.value.trim() }))} />
+              )}
             </div>
-            {KEY_REQUIRED[p.kind] || p.kind === 'openai-compatible' ? (
+            <div className="flex items-center gap-2 text-xs">
+              <button className="ae-btn subtle" onClick={() => void check(p.id)} disabled={checking[p.id]}>
+                {checking[p.id] ? 'Checking…' : 'Check connection'}
+              </button>
+              {statuses[p.id] || checking[p.id] ? (
+                <span className="flex items-center gap-1.5 text-muted">
+                  <StatusDot status={statuses[p.id] ?? null} />
+                  {statusText(statuses[p.id] ?? null, !!checking[p.id])}
+                </span>
+              ) : null}
+            </div>
+            {statuses[p.id] && statuses[p.id]!.state !== 'online' && statuses[p.id]!.message ? (
+              <div className="text-xs text-muted flex flex-col gap-1">
+                <span>{statuses[p.id]!.message}</span>
+                {statuses[p.id]!.state === 'offline' ? <StartServerSteps kind={p.kind} baseUrl={p.baseUrl} /> : null}
+              </div>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-3 text-xs text-muted">
+              <span>Time limits (seconds):</span>
+              {(
+                [
+                  ['connectSec', 'Connect', 1, 120],
+                  ['firstTokenSec', 'First token', 5, 1800],
+                  ['idleSec', 'Pause in answer', 5, 1800],
+                ] as const
+              ).map(([field, label, min, max]) => (
+                <label key={field} className="flex items-center gap-1.5">
+                  {label}
+                  <input
+                    className="ae-input !w-20 !h-7"
+                    type="number"
+                    min={min}
+                    max={max}
+                    defaultValue={p.timeouts[field]}
+                    aria-label={`${label} time limit in seconds`}
+                    onBlur={(e) => {
+                      const value = Math.round(Number(e.target.value));
+                      if (Number.isFinite(value) && value >= min && value <= max) update(p.id, (x) => ({ ...x, timeouts: { ...x.timeouts, [field]: value } }));
+                      else e.target.value = String(p.timeouts[field]);
+                    }}
+                  />
+                </label>
+              ))}
+            </div>
+            {KEY_REQUIRED[p.kind] || KEY_OPTIONAL[p.kind] ? (
               <div className="flex gap-2 items-center">
                 <input
                   className="ae-input flex-1"
                   type="password"
                   autoComplete="off"
-                  placeholder={keys[p.id] ? 'Key saved. Type a new one to replace it.' : 'API key'}
+                  placeholder={keys[p.id] ? 'Key saved. Type a new one to replace it.' : KEY_REQUIRED[p.kind] ? 'API key' : p.kind === 'lmstudio' ? 'API token (only if LM Studio requires authentication)' : 'API key (optional)'}
+                  aria-label="API key"
                   value={draftKeys[p.id] ?? ''}
                   onChange={(e) => setDraftKeys({ ...draftKeys, [p.id]: e.target.value })}
                 />

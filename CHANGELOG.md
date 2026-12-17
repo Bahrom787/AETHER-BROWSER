@@ -15,6 +15,18 @@ All notable changes to Aether Browser are listed here. The format follows
 - A "Local" connection badge for plain `http://` pages on this computer (`localhost`,
   `127.0.0.1`, `::1`), which are neither secure nor a risk on the network.
 - History search can be limited to a date range.
+- LM Studio and other local servers: a live connection status in the assistant and in
+  Settings, which re-checks and reconnects by itself while the assistant is open; the model
+  list comes from the server, with LM Studio's quantization and load state when available, and
+  the loaded model is selected when none is chosen; "Find LM Studio or Ollama on this computer"
+  checks the usual local ports only; an optional encrypted API token for local servers.
+- Per-provider sampling parameters (temperature, top P, max tokens, stop sequences, seed,
+  repeat penalty, extra system prompt), a context length used to keep long conversations within
+  the model's context, and connect, first-token and pause time limits.
+- Reasoning from models such as Qwen3 is folded under "Reasoning" and left out of later turns.
+- Under each answer: time to first token, total time and, when the server reports them, tokens
+  and tokens per second.
+- docs/LM_STUDIO_SETUP.md.
 
 ### Changed
 - History, address bar suggestions, top sites, bookmarks and site permissions now belong to a
@@ -24,6 +36,12 @@ All notable changes to Aether Browser are listed here. The format follows
   of being changed.
 - Moving a tab to a workspace with another profile reopens the page in that profile's session,
   with its back and forward history, instead of keeping the old profile's cookies.
+
+- Requests to the same AI server now run one after another instead of in parallel.
+- LM Studio and Ollama default to `127.0.0.1` instead of `localhost`, which could resolve to
+  IPv6 and look like a stopped server.
+- AI errors name the cause and the next step: server not running, no model loaded, model not
+  found, out of memory, context too long, token needed, time limit reached.
 
 ### Fixed
 - A reopened closed tab lost its back and forward history.

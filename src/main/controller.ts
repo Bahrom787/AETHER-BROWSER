@@ -932,6 +932,11 @@ export class AetherController {
       return { title: result.title, url: result.url, text: result.text, truncated: result.truncated };
     });
     router.handle('ai:encryptionAvailable', () => this.ai.encryptionAvailable());
+    router.handle('ai:check', (_s, id) => this.ai.check(str(id, 64)));
+    router.handle('ai:status', (_s, id) => this.ai.status(str(id, 64)));
+    router.handle('ai:watch', (_s, id) => this.ai.watch(id === null ? null : str(id, 64)));
+    router.handle('ai:detectLocal', () => this.ai.detectLocal());
+    router.handle('ai:metrics', () => this.ai.metrics());
 
     router.handle('dev:pageInfo', (_s, id) => this.tools.pageInfo(tab(id)));
     router.handle('dev:a11y', (_s, id) => this.tools.a11y(tab(id)));
@@ -1034,6 +1039,7 @@ export class AetherController {
   }
 
   dispose(): void {
+    this.ai.dispose();
     this.db.close();
   }
 

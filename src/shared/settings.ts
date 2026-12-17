@@ -172,6 +172,29 @@ const dashboardSchema = z
       .default({ focusMinutes: 25, breakMinutes: 5 }),
   });
 
+/**
+ * Sampling parameters sent with each chat request. null means "let the server decide".
+ * contextLength is not sent: an OpenAI-style API cannot change the context a model was loaded
+ * with, so Aether uses it to keep the conversation it sends within that size.
+ */
+export const aiParamsSchema = z.object({
+  temperature: z.number().min(0).max(2).nullable().default(null),
+  maxTokens: z.number().int().min(1).max(1_000_000).nullable().default(null),
+  topP: z.number().min(0).max(1).nullable().default(null),
+  contextLength: z.number().int().min(512).max(2_000_000).nullable().default(null),
+  systemPrompt: z.string().max(20_000).default(''),
+  stop: z.array(z.string().min(1).max(100)).max(4).default([]),
+  seed: z.number().int().min(0).max(2_147_483_647).nullable().default(null),
+  repeatPenalty: z.number().min(0).max(3).nullable().default(null),
+});
+
+/** Large local models can take minutes to load, so the first-token limit is generous. */
+export const aiTimeoutsSchema = z.object({
+  connectSec: z.number().int().min(1).max(120).default(10),
+  firstTokenSec: z.number().int().min(5).max(1800).default(300),
+  idleSec: z.number().int().min(5).max(1800).default(120),
+});
+
 export const settingsSchema = z.object({
   version: z.literal(1).default(1),
   appearance: appearanceSchema.default(appearanceSchema.parse({})),
@@ -257,6 +280,8 @@ export const settingsSchema = z.object({
             name: z.string().min(1).max(64),
             baseUrl: z.string().max(512),
             model: z.string().max(200).default(''),
+            params: aiParamsSchema.default(() => aiParamsSchema.parse({})),
+            timeouts: aiTimeoutsSchema.default(() => aiTimeoutsSchema.parse({})),
           }),
         )
         .max(20)
@@ -289,6 +314,8 @@ export type Settings = z.infer<typeof settingsSchema>;
 export type Appearance = Settings['appearance'];
 export type AiProviderConfig = Settings['ai']['providers'][number];
 export type AiProviderKind = AiProviderConfig['kind'];
+export type AiParams = z.infer<typeof aiParamsSchema>;
+export type AiTimeouts = z.infer<typeof aiTimeoutsSchema>;
 
 export function defaultSettings(): Settings {
   return settingsSchema.parse({});

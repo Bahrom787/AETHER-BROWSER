@@ -2,6 +2,7 @@
  * The IPC contract. Every channel has a single typed signature shared by the main process
  * handlers and the renderer-side client. Preload scripts only forward channels listed here.
  */
+import type { AiConnectionStatus, AiDetectedServer, AiErrorCode, AiMetrics, AiRequestStats } from './ai';
 import type { CommandId } from './commands';
 import type { UiMode } from './fullscreen';
 import type { Settings, SettingsPatch } from './settings';
@@ -51,9 +52,14 @@ export interface AiChatRequest {
 }
 
 export type AiStreamEvent =
+  /** Waiting for an earlier request to the same provider to finish. */
+  | { requestId: string; type: 'queued'; position: number }
+  /** Sent to the server. trimmed counts the oldest messages left out to fit the context. */
+  | { requestId: string; type: 'started'; model: string; trimmed?: number }
   | { requestId: string; type: 'delta'; text: string }
-  | { requestId: string; type: 'done' }
-  | { requestId: string; type: 'error'; message: string };
+  | { requestId: string; type: 'reasoning'; text: string }
+  | { requestId: string; type: 'done'; cancelled?: boolean; stats?: AiRequestStats }
+  | { requestId: string; type: 'error'; message: string; code?: AiErrorCode; stats?: AiRequestStats };
 
 export interface ScreenshotResult {
   path: string;
@@ -178,6 +184,11 @@ export interface InvokeMap {
   'ai:cancel': (requestId: string) => void;
   'ai:pageContent': (tabId: TabId) => { title: string; url: string; text: string; truncated: boolean };
   'ai:encryptionAvailable': () => boolean;
+  'ai:check': (providerId: string) => AiConnectionStatus;
+  'ai:status': (providerId: string) => AiConnectionStatus | null;
+  'ai:watch': (providerId: string | null) => void;
+  'ai:detectLocal': () => AiDetectedServer[];
+  'ai:metrics': () => AiMetrics;
 
   'dev:pageInfo': (tabId: TabId) => PageInfo;
   'dev:a11y': (tabId: TabId) => A11yIssue[];
@@ -223,6 +234,7 @@ export interface EventMap {
   downloads: DownloadInfo[];
   'download:started': DownloadInfo;
   'ai:stream': AiStreamEvent;
+  'ai:status': AiConnectionStatus;
   'context:action': ContextAction;
   'system:theme': boolean;
   notice: AppNotice;
@@ -330,6 +342,11 @@ export const UI_CHANNELS: readonly InvokeChannel[] = [
   'ai:cancel',
   'ai:pageContent',
   'ai:encryptionAvailable',
+  'ai:check',
+  'ai:status',
+  'ai:watch',
+  'ai:detectLocal',
+  'ai:metrics',
   'dev:pageInfo',
   'dev:a11y',
   'dev:insertCss',
@@ -412,6 +429,11 @@ export const INTERNAL_CHANNELS: readonly InvokeChannel[] = [
   'ai:removeKey',
   'ai:listModels',
   'ai:encryptionAvailable',
+  'ai:check',
+  'ai:status',
+  'ai:watch',
+  'ai:detectLocal',
+  'ai:metrics',
   'perf:metrics',
   'ext:list',
   'ext:load',
@@ -434,6 +456,7 @@ export const UI_EVENTS: readonly EventChannel[] = [
   'downloads',
   'download:started',
   'ai:stream',
+  'ai:status',
   'context:action',
   'system:theme',
   'notice',
@@ -441,7 +464,7 @@ export const UI_EVENTS: readonly EventChannel[] = [
   'ext:panelClosed',
 ];
 
-export const INTERNAL_EVENTS: readonly EventChannel[] = ['state', 'settings', 'downloads', 'system:theme', 'update'];
+export const INTERNAL_EVENTS: readonly EventChannel[] = ['state', 'settings', 'downloads', 'system:theme', 'update', 'ai:status'];
 
 /** Events the extensions panel listens to. */
 export const PANEL_EVENTS: readonly EventChannel[] = [...INTERNAL_EVENTS, 'ext:pageClosed'];
