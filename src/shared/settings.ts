@@ -123,6 +123,8 @@ export const appearanceSchema = z.object({
     .default({ type: 'shader', value: '', dim: 0.25 }),
   buttonStyle: z.enum(['glass', 'solid', 'outline', 'minimal']).default('glass'),
   sidebarWidth: z.number().int().min(180).max(420).default(252),
+  /** Width of the assistant, downloads and developer panel on the right. */
+  sidePanelWidth: z.number().int().min(300).max(960).default(360),
   toolbarHeight: z.number().int().min(32).max(56).default(44),
   tabHeight: z.number().int().min(26).max(44).default(34),
   addressBarPosition: z.enum(['top', 'bottom', 'sidebar']).default('top'),
@@ -289,8 +291,32 @@ export const settingsSchema = z.object({
       activeProviderId: z.string().nullable().default(null),
       confirmBeforeSendingPage: z.boolean().default(true),
       maxPageCharacters: z.number().int().min(1000).max(200000).default(24000),
+      /** Modes the user wrote: a name, a system prompt and an optional temperature. */
+      customModes: z
+        .array(
+          z.object({
+            id: z.string().min(1).max(64),
+            name: z.string().min(1).max(60),
+            systemPrompt: z.string().max(8000),
+            temperature: z.number().min(0).max(2).nullable().default(null),
+          }),
+        )
+        .max(30)
+        .default([]),
+      /** Mode used for new chats. */
+      defaultMode: z.string().max(64).default('general'),
+      /** Remove card numbers, API keys and passwords from page text and attached files before sending. */
+      redactSensitive: z.boolean().default(true),
     })
-    .default({ providers: [], activeProviderId: null, confirmBeforeSendingPage: true, maxPageCharacters: 24000 }),
+    .default({
+      providers: [],
+      activeProviderId: null,
+      confirmBeforeSendingPage: true,
+      maxPageCharacters: 24000,
+      customModes: [],
+      defaultMode: 'general',
+      redactSensitive: true,
+    }),
   developer: z
     .object({
       enabled: z.boolean().default(false),
@@ -316,6 +342,7 @@ export type AiProviderConfig = Settings['ai']['providers'][number];
 export type AiProviderKind = AiProviderConfig['kind'];
 export type AiParams = z.infer<typeof aiParamsSchema>;
 export type AiTimeouts = z.infer<typeof aiTimeoutsSchema>;
+export type AiCustomMode = Settings['ai']['customModes'][number];
 
 export function defaultSettings(): Settings {
   return settingsSchema.parse({});

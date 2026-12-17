@@ -13,6 +13,7 @@ const page: InternalPage = (INTERNAL_PAGES as readonly string[]).includes(host) 
 
 const pages: Record<InternalPage, ReturnType<typeof lazy>> = {
   newtab: lazy(() => import('./pages/NewTab')),
+  ai: lazy(() => import('./pages/Ai')),
   settings: lazy(() => import('./pages/Settings')),
   studio: lazy(() => import('./pages/Studio')),
   history: lazy(() => import('./pages/History')),

@@ -32,6 +32,27 @@ All notable changes to Aether Browser are listed here. The format follows
   and the assistant shows whether a server is on this computer, a private network or the
   internet. docs/REMOTE_AI_SETUP.md explains Tailscale Serve, which keeps LM Studio off the
   network and the internet.
+- AI chat (stage 4), in the side panel, on its own page `aether://ai` (View → AI Chat, or
+  "Open in a tab" in the panel) and beside a page in split view:
+  - saved chats per profile with search, rename, pin, folders, delete, and export to Markdown
+    or plain text;
+  - answers rendered as Markdown with tables, formulas (KaTeX) and highlighted code with
+    "Copy code"; copy, edit and resend, regenerate and delete for each message; a timer while
+    an answer is generated, and Stop;
+  - modes: General, Coding, Study, Research, Summarize, and Translate to Russian, English or
+    Uzbek, plus your own modes (from scratch or from a preset) and a default mode;
+  - the current page or another open tab, and up to five text files (button, paste or
+    drag and drop), attached with a preview of exactly what will be sent, with card numbers,
+    keys and passwords removed and a warning for text that tries to instruct the AI;
+  - connection templates: this computer, home computer over a private network, LM Studio,
+    Ollama, llama.cpp, OpenRouter, OpenAI, Anthropic, Gemini and a custom server;
+  - model parameters in Settings → Connections, with suggested values for a local 30B model
+    (context 8192, temperature 0.3) and "Reset to server defaults";
+  - an AI performance view: active and waiting requests, server latency, average time to
+    first token and speed, errors, and the last requests. It does not show GPU or memory use,
+    which the server API does not report.
+- The side panel can be resized by dragging its edge or with the arrow keys; double-click
+  resets it.
 
 ### Changed
 - History, address bar suggestions, top sites, bookmarks and site permissions now belong to a
@@ -47,6 +68,10 @@ All notable changes to Aether Browser are listed here. The format follows
   before page text was sent, though they are other computers on the network. Aether now asks
   before page text goes to any server that is not on this computer.
 - An AI server address with a user name or password in it is refused.
+- The database moves to schema version 3 for saved chats (copy kept as `aether.db.backup-v2`).
+- "Providers" in Settings is now "Connections".
+- Only `aether://ai` can use the chat channels; key management is limited to `aether://ai` and
+  `aether://settings`. A streamed answer goes only to the page that asked for it.
 - LM Studio and Ollama default to `127.0.0.1` instead of `localhost`, which could resolve to
   IPv6 and look like a stopped server.
 - AI errors name the cause and the next step: server not running, no model loaded, model not

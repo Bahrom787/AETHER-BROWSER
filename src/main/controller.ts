@@ -31,6 +31,8 @@ import { UpdateManager } from './managers/update-manager';
 import { ExtensionPanel } from './managers/extension-panel';
 import { applyNativeMaterial, applyTitleBarOverlay, createMainWindow } from './managers/window-manager';
 import { AiManager } from './ai/ai-manager';
+import { ChatStore } from './ai/chat-store';
+import { chatToMarkdown, chatToText, exportFileName, type ChatMessage } from '@shared/ai-chat';
 import { PageTools } from './page-tools';
 import { IpcRouter, bool, num, oneOf, str, strArray } from './ipc';
 import { showPageMenu, showTabMenu, type ContextMenuDeps } from './context-menu';
@@ -81,6 +83,7 @@ const MAIN_COMMANDS = new Set<CommandId>([
   'bookmarks.open',
   'settings.open',
   'studio.open',
+  'ai.open',
   'workspace.next',
   'workspace.previous',
   'split.close',
@@ -112,6 +115,7 @@ export class AetherController {
   readonly extensions: ExtensionManager;
   readonly extensionPanel: ExtensionPanel;
   readonly ai: AiManager;
+  readonly chats: ChatStore;
   readonly tools: PageTools;
   window: BrowserWindow | null = null;
   private stateTimer: NodeJS.Timeout | null = null;
@@ -148,6 +152,7 @@ export class AetherController {
       input: (input, event) => this.onInput(null, input, event),
     });
     this.ai = new AiManager(this.db, this.settings, this.broadcaster);
+    this.chats = new ChatStore(this.db);
     this.tools = new PageTools(this.tabs, this.sessions);
   }
 
@@ -449,6 +454,9 @@ export class AetherController {
         break;
       case 'studio.open':
         open('aether://studio/');
+        break;
+      case 'ai.open':
+        open('aether://ai/');
         break;
       case 'workspace.next':
       case 'workspace.previous': {
@@ -918,15 +926,85 @@ export class AetherController {
     router.handle('ai:hasKey', (_s, id) => this.ai.hasKey(str(id, 64)));
     router.handle('ai:removeKey', (_s, id) => this.ai.removeKey(str(id, 64)));
     router.handle('ai:listModels', (_s, id) => this.ai.listModels(str(id, 64)));
-    router.handle('ai:chat', (_s, request) => {
+    router.handle('ai:chat', (sender, request) => {
       if (!Array.isArray(request.messages) || request.messages.length > 200) throw new TypeError('Bad request');
-      this.ai.chat({
-        requestId: str(request.requestId, 64),
-        providerId: str(request.providerId, 64),
-        messages: request.messages.map((m) => ({ role: oneOf(m.role, ['user', 'assistant', 'system'] as const), content: str(m.content, 400_000) })),
-      });
+      const temperature = request.temperature === undefined || request.temperature === null ? null : num(request.temperature, 0, 2);
+      this.ai.chat(
+        {
+          requestId: str(request.requestId, 64),
+          providerId: str(request.providerId, 64),
+          messages: request.messages.map((m) => ({ role: oneOf(m.role, ['user', 'assistant', 'system'] as const), content: str(m.content, 400_000) })),
+          ...(temperature !== null ? { temperature } : {}),
+        },
+        sender.contents,
+      );
     });
-    router.handle('ai:cancel', (_s, id) => this.ai.cancel(str(id, 64)));
+    router.handle('ai:cancel', (sender, id) => this.ai.cancel(str(id, 64), sender.contents));
+    const chatsChanged = () => this.broadcaster.toAll('chats:changed', true);
+    router.handle('chats:list', (sender, query) => {
+      const profile = this.profileFor(sender);
+      return { chats: this.chats.list(profile, str(query ?? '', 200)), folders: this.chats.folders(profile) };
+    });
+    router.handle('chats:get', (sender, id) => this.chats.get(this.profileFor(sender), str(id, 64)));
+    router.handle('chats:save', (sender, chat) => {
+      if (!chat || !Array.isArray(chat.messages) || chat.messages.length > 1000) throw new TypeError('Bad chat');
+      const messages: ChatMessage[] = chat.messages.map((m) => ({
+        id: str(m.id, 64),
+        role: oneOf(m.role, ['user', 'assistant'] as const),
+        content: str(m.content, 400_000),
+        createdAt: num(m.createdAt, 0),
+        ...(m.label ? { label: str(m.label, 300) } : {}),
+        ...(m.context ? { context: oneOf(m.context, ['page', 'file'] as const) } : {}),
+        ...(m.reasoning ? { reasoning: str(m.reasoning, 400_000) } : {}),
+        ...(m.error ? { error: true } : {}),
+        ...(m.note ? { note: str(m.note, 500) } : {}),
+        ...(m.model ? { model: str(m.model, 200) } : {}),
+        ...(m.stats && typeof m.stats === 'object' && JSON.stringify(m.stats).length < 2000 ? { stats: m.stats } : {}),
+      }));
+      const saved = this.chats.save(this.profileFor(sender), {
+        id: str(chat.id, 64),
+        mode: str(chat.mode, 64),
+        messages,
+        ...(chat.title ? { title: str(chat.title, 200) } : {}),
+      });
+      chatsChanged();
+      return saved;
+    });
+    router.handle('chats:update', (sender, id, patch) => {
+      const clean: { title?: string; pinned?: boolean; folderId?: string | null } = {};
+      if (patch.title !== undefined) clean.title = str(patch.title, 200);
+      if (patch.pinned !== undefined) clean.pinned = bool(patch.pinned);
+      if (patch.folderId !== undefined) clean.folderId = patch.folderId === null ? null : str(patch.folderId, 64);
+      if (this.chats.update(this.profileFor(sender), str(id, 64), clean)) chatsChanged();
+    });
+    router.handle('chats:delete', (sender, id) => {
+      if (this.chats.remove(this.profileFor(sender), str(id, 64))) chatsChanged();
+    });
+    router.handle('chats:export', async (sender, id, format) => {
+      const kind = oneOf(format, ['md', 'txt'] as const);
+      const chat = this.chats.get(this.profileFor(sender), str(id, 64));
+      if (!chat) return false;
+      const options = {
+        title: 'Export chat',
+        defaultPath: exportFileName(chat.title, kind),
+        filters: [kind === 'md' ? { name: 'Markdown', extensions: ['md'] } : { name: 'Text', extensions: ['txt'] }],
+      };
+      const result = this.window ? await dialog.showSaveDialog(this.window, options) : await dialog.showSaveDialog(options);
+      if (result.canceled || !result.filePath) return false;
+      await writeFile(result.filePath, kind === 'md' ? chatToMarkdown(chat) : chatToText(chat), 'utf8');
+      return true;
+    });
+    router.handle('chats:folderCreate', (sender, name) => {
+      const id = this.chats.createFolder(this.profileFor(sender), str(name, 200));
+      chatsChanged();
+      return id;
+    });
+    router.handle('chats:folderRename', (sender, id, name) => {
+      if (this.chats.renameFolder(this.profileFor(sender), str(id, 64), str(name, 200))) chatsChanged();
+    });
+    router.handle('chats:folderDelete', (sender, id) => {
+      if (this.chats.removeFolder(this.profileFor(sender), str(id, 64))) chatsChanged();
+    });
     router.handle('ai:pageContent', async (_s, id) => {
       const result = await this.tools.pageText(tab(id), this.settings.get().ai.maxPageCharacters);
       return { title: result.title, url: result.url, text: result.text, truncated: result.truncated };

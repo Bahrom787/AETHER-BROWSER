@@ -77,6 +77,7 @@ export function buildAppMenu(run: (id: CommandId) => void): Menu {
         { label: 'Actual Size', click: () => run('zoom.reset') },
         { type: 'separator' },
         { label: 'Aether Studio', click: () => run('studio.open') },
+        { label: 'AI Chat', click: () => run('ai.open') },
       ],
     },
     {

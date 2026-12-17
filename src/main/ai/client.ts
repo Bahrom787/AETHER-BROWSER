@@ -312,9 +312,11 @@ export class AiClient {
       this.deps.emit({ requestId, type: 'started', model, ...(fitted.dropped ? { trimmed: fitted.dropped } : {}) });
 
       const key = this.deps.getKey(provider.id);
+      // A mode may set its own temperature for this request.
+      const params = typeof request.temperature === 'number' ? { ...provider.params, temperature: request.temperature } : provider.params;
       const send = async (includeUsage: boolean) =>
         this.request(
-          buildChatRequest(provider.kind, provider.baseUrl, key, model, fitted.messages, { params: provider.params, includeUsage }),
+          buildChatRequest(provider.kind, provider.baseUrl, key, model, fitted.messages, { params, includeUsage }),
           provider.timeouts.firstTokenSec * 1000,
           ctx,
           controller.signal,

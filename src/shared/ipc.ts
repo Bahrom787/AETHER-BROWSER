@@ -3,6 +3,7 @@
  * handlers and the renderer-side client. Preload scripts only forward channels listed here.
  */
 import type { AiConnectionStatus, AiDetectedServer, AiErrorCode, AiMetrics, AiRequestStats } from './ai';
+import type { Chat, ChatFolder, ChatSave, ChatSummary } from './ai-chat';
 import type { CommandId } from './commands';
 import type { UiMode } from './fullscreen';
 import type { Settings, SettingsPatch } from './settings';
@@ -49,6 +50,8 @@ export interface AiChatRequest {
   requestId: string;
   providerId: string;
   messages: AiChatMessage[];
+  /** The mode's temperature; overrides the connection's for this request. */
+  temperature?: number | null;
 }
 
 export type AiStreamEvent =
@@ -190,6 +193,16 @@ export interface InvokeMap {
   'ai:detectLocal': () => AiDetectedServer[];
   'ai:metrics': () => AiMetrics;
 
+  'chats:list': (query: string) => { chats: ChatSummary[]; folders: ChatFolder[] };
+  'chats:get': (id: string) => Chat | null;
+  'chats:save': (chat: ChatSave) => ChatSummary | null;
+  'chats:update': (id: string, patch: { title?: string; pinned?: boolean; folderId?: string | null }) => void;
+  'chats:delete': (id: string) => void;
+  'chats:export': (id: string, format: 'md' | 'txt') => boolean;
+  'chats:folderCreate': (name: string) => string;
+  'chats:folderRename': (id: string, name: string) => void;
+  'chats:folderDelete': (id: string) => void;
+
   'dev:pageInfo': (tabId: TabId) => PageInfo;
   'dev:a11y': (tabId: TabId) => A11yIssue[];
   'dev:insertCss': (tabId: TabId, css: string) => string;
@@ -235,6 +248,8 @@ export interface EventMap {
   'download:started': DownloadInfo;
   'ai:stream': AiStreamEvent;
   'ai:status': AiConnectionStatus;
+  /** Saved chats or folders changed (in any window or page). */
+  'chats:changed': true;
   'context:action': ContextAction;
   'system:theme': boolean;
   notice: AppNotice;
@@ -347,6 +362,15 @@ export const UI_CHANNELS: readonly InvokeChannel[] = [
   'ai:watch',
   'ai:detectLocal',
   'ai:metrics',
+  'chats:list',
+  'chats:get',
+  'chats:save',
+  'chats:update',
+  'chats:delete',
+  'chats:export',
+  'chats:folderCreate',
+  'chats:folderRename',
+  'chats:folderDelete',
   'dev:pageInfo',
   'dev:a11y',
   'dev:insertCss',
@@ -434,6 +458,18 @@ export const INTERNAL_CHANNELS: readonly InvokeChannel[] = [
   'ai:watch',
   'ai:detectLocal',
   'ai:metrics',
+  'ai:chat',
+  'ai:cancel',
+  'ai:pageContent',
+  'chats:list',
+  'chats:get',
+  'chats:save',
+  'chats:update',
+  'chats:delete',
+  'chats:export',
+  'chats:folderCreate',
+  'chats:folderRename',
+  'chats:folderDelete',
   'perf:metrics',
   'ext:list',
   'ext:load',
@@ -457,6 +493,7 @@ export const UI_EVENTS: readonly EventChannel[] = [
   'download:started',
   'ai:stream',
   'ai:status',
+  'chats:changed',
   'context:action',
   'system:theme',
   'notice',
@@ -464,10 +501,32 @@ export const UI_EVENTS: readonly EventChannel[] = [
   'ext:panelClosed',
 ];
 
-export const INTERNAL_EVENTS: readonly EventChannel[] = ['state', 'settings', 'downloads', 'system:theme', 'update', 'ai:status'];
+export const INTERNAL_EVENTS: readonly EventChannel[] = ['state', 'settings', 'downloads', 'system:theme', 'update', 'ai:status', 'ai:stream', 'chats:changed'];
+
+/**
+ * Internal-page channels that only some pages may call. Chats, page text and AI requests are
+ * for the AI page; API keys are for the AI page and Settings. Other internal pages get none.
+ */
+export const PAGE_ONLY_CHANNELS: Partial<Record<InvokeChannel, readonly string[]>> = {
+  'ai:chat': ['ai'],
+  'ai:cancel': ['ai'],
+  'ai:pageContent': ['ai'],
+  'chats:list': ['ai'],
+  'chats:get': ['ai'],
+  'chats:save': ['ai'],
+  'chats:update': ['ai'],
+  'chats:delete': ['ai'],
+  'chats:export': ['ai'],
+  'chats:folderCreate': ['ai'],
+  'chats:folderRename': ['ai'],
+  'chats:folderDelete': ['ai'],
+  'ai:setKey': ['ai', 'settings'],
+  'ai:removeKey': ['ai', 'settings'],
+  'ai:hasKey': ['ai', 'settings'],
+};
 
 /** Events the extensions panel listens to. */
-export const PANEL_EVENTS: readonly EventChannel[] = [...INTERNAL_EVENTS, 'ext:pageClosed'];
+export const PANEL_EVENTS: readonly EventChannel[] = [...INTERNAL_EVENTS.filter((e) => e !== 'ai:stream' && e !== 'chats:changed'), 'ext:pageClosed'];
 
 export interface AetherBridge {
   invoke<C extends InvokeChannel>(channel: C, ...args: Parameters<InvokeMap[C]>): Promise<Awaited<ReturnType<InvokeMap[C]>>>;

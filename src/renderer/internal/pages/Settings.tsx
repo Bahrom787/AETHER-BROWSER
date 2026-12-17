@@ -33,6 +33,7 @@ import { WORKSPACE_ICONS, NamedIcon } from '@common/Icon';
 import { useCore } from '@common/store';
 import { ColorInput, Field, Section, Select, Slider, Toggle } from '@common/ui';
 import { PageHeader, errorText } from '../Shell';
+import { AiModesSettings, ModelParameters } from './AiOptions';
 
 const SECTIONS = [
   { id: 'general', title: 'General', icon: SettingsIcon },
@@ -618,7 +619,7 @@ function AiSettings() {
         {!encryption ? <p className="text-xs text-[var(--ae-warning)] py-2">System encryption is not available, so API keys cannot be stored on this computer.</p> : null}
       </Section>
       <Section
-        title="Providers"
+        title="Connections"
         actions={
           <div className="flex gap-2">
           <button className="ae-btn subtle" onClick={() => void call('ai:detectLocal').then(setDetected).catch((e) => setError(errorText(e)))}>
@@ -735,6 +736,7 @@ function AiSettings() {
                 </label>
               ))}
             </div>
+            <ModelParameters provider={p} onChange={(params) => update(p.id, (x) => ({ ...x, params }))} />
             {KEY_REQUIRED[p.kind] || KEY_OPTIONAL[p.kind] ? (
               <div className="flex gap-2 items-center">
                 <input
@@ -771,6 +773,7 @@ function AiSettings() {
           </div>
         ))}
       </Section>
+      <AiModesSettings />
     </>
   );
 }

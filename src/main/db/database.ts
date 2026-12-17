@@ -87,6 +87,35 @@ const MIGRATIONS: string[] = [
    ALTER TABLE bookmarks ADD COLUMN profile_id TEXT;
    UPDATE bookmarks SET profile_id = 'default' WHERE parent_id IS NOT NULL;
    CREATE INDEX bookmarks_profile_url ON bookmarks(profile_id, url);`,
+  // v3: saved AI chats, per profile.
+  `CREATE TABLE ai_folders (
+     id TEXT PRIMARY KEY,
+     profile_id TEXT NOT NULL,
+     name TEXT NOT NULL,
+     position INTEGER NOT NULL DEFAULT 0,
+     created_at INTEGER NOT NULL
+   );
+   CREATE TABLE ai_chats (
+     id TEXT PRIMARY KEY,
+     profile_id TEXT NOT NULL,
+     title TEXT NOT NULL,
+     folder_id TEXT REFERENCES ai_folders(id) ON DELETE SET NULL,
+     pinned INTEGER NOT NULL DEFAULT 0,
+     mode TEXT NOT NULL DEFAULT 'general',
+     created_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL
+   );
+   CREATE INDEX ai_chats_profile_updated ON ai_chats(profile_id, updated_at DESC);
+   CREATE TABLE ai_messages (
+     chat_id TEXT NOT NULL REFERENCES ai_chats(id) ON DELETE CASCADE,
+     position INTEGER NOT NULL,
+     id TEXT NOT NULL,
+     role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+     content TEXT NOT NULL,
+     data TEXT NOT NULL DEFAULT '{}',
+     created_at INTEGER NOT NULL,
+     PRIMARY KEY (chat_id, position)
+   );`,
 ];
 
 /** Newest schema version this build knows. */

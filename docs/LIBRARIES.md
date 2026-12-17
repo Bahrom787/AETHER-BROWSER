@@ -19,3 +19,18 @@ implementation of the same idea.
 | SQLite | Used via `node:sqlite` | Built into Node 24 inside Electron 45, so there is no native module to rebuild for each platform and architecture. |
 | electron-updater | Used | MIT, the standard updater for electron-builder. Only runs on request. |
 | zod | Used | MIT, validates settings, imports and IPC payloads. |
+
+## AI chat (stage 4)
+
+Added to render answers from a model. All of them are bundled into the internal pages and the
+side panel; none load anything from the network at run time. The renderer is split into its own
+chunk (`Markdown-*.js`, about 1.4 MB) that loads with the first answer, so it does not slow the
+browser's start.
+
+| Library | Version | Licence | Why |
+| --- | --- | --- | --- |
+| react-markdown | 10.1.0 | MIT | Turns Markdown into React elements without `dangerouslySetInnerHTML`; raw HTML in an answer is shown as text. |
+| remark-gfm | 4.0.1 | MIT | Tables, task lists, strikethrough and autolinks. |
+| remark-math + rehype-katex | 6.0.0 / 7.0.1 | MIT | `$…$` and `$$…$$` formulas. Rendered with `trust: false` and `throwOnError: false`. |
+| katex | 0.19.1 | MIT (fonts SIL OFL 1.1) | Formula layout. Forced to 0.19.1 with an `overrides` entry because rehype-katex 7.0.1 pulls in 0.16.x, which has advisory GHSA-238p-pmpm-9mq7. |
+| rehype-highlight (lowlight, highlight.js) | 7.0.2 (3.3.0, 11.11.2) | MIT (highlight.js BSD-3-Clause) | Code highlighting with the "common" language set, coloured from the theme's own variables. Language detection is off, which keeps long answers fast. |

@@ -50,6 +50,7 @@ export type CommandId =
   | 'studio.open'
   | 'sidebar.toggle'
   | 'ai.toggle'
+  | 'ai.open'
   | 'devmode.toggle'
   | 'extensions.panel'
   | 'workspace.next'
@@ -121,6 +122,7 @@ export const COMMANDS: CommandDefinition[] = [
   { id: 'studio.open', title: 'Aether Studio', category: 'View', defaultKey: 'CmdOrCtrl+Shift+,' },
   { id: 'sidebar.toggle', title: 'Show or hide sidebar', category: 'View', defaultKey: 'CmdOrCtrl+Shift+L' },
   { id: 'ai.toggle', title: 'AI Assistant', category: 'Tools', defaultKey: 'CmdOrCtrl+Shift+Space' },
+  { id: 'ai.open', title: 'AI Chat in a tab', category: 'Tools', defaultKey: null },
   { id: 'devmode.toggle', title: 'Developer Mode panel', category: 'Tools', defaultKey: 'CmdOrCtrl+Shift+E' },
   { id: 'extensions.panel', title: 'Extensions panel', category: 'Tools', defaultKey: 'CmdOrCtrl+Shift+X' },
   { id: 'workspace.next', title: 'Next workspace', category: 'Workspaces', defaultKey: 'Ctrl+Alt+Right' },

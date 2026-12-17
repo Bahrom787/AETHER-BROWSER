@@ -8,7 +8,7 @@
  *  - anything else is rejected.
  */
 import { ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
-import { INTERNAL_CHANNELS, PANEL_CHANNELS, UI_CHANNELS, type InvokeChannel, type InvokeMap } from '@shared/ipc';
+import { INTERNAL_CHANNELS, PAGE_ONLY_CHANNELS, PANEL_CHANNELS, UI_CHANNELS, type InvokeChannel, type InvokeMap } from '@shared/ipc';
 import { INTERNAL_PAGES, PANEL_PAGE } from '@shared/url';
 
 export type SenderKind = 'ui' | 'internal' | 'panel';
@@ -50,10 +50,12 @@ export function classifySender(
   return { kind: 'internal', page: url.hostname };
 }
 
-export function isChannelAllowed(kind: SenderKind, channel: InvokeChannel): boolean {
+export function isChannelAllowed(kind: SenderKind, channel: InvokeChannel, page: string | null = null): boolean {
   if (kind === 'ui') return UI_CHANNELS.includes(channel);
   if (kind === 'panel') return PANEL_CHANNELS.includes(channel);
-  return INTERNAL_CHANNELS.includes(channel);
+  if (!INTERNAL_CHANNELS.includes(channel)) return false;
+  const only = PAGE_ONLY_CHANNELS[channel];
+  return !only || (page !== null && only.includes(page));
 }
 
 export class IpcRouter {
@@ -68,7 +70,7 @@ export class IpcRouter {
     if (!frame) throw new Error('Sender frame is gone');
     const isMainFrame = frame === event.sender.mainFrame;
     const result = classifySender(frame.url, isMainFrame, this.isUi(event.sender), this.isTab(event.sender), this.isPanel(event.sender));
-    if (!result || !isChannelAllowed(result.kind, channel)) {
+    if (!result || !isChannelAllowed(result.kind, channel, result.page)) {
       throw new Error(`Blocked IPC call "${channel}"`);
     }
     return { kind: result.kind, page: result.page, contents: event.sender };

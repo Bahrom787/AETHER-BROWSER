@@ -26,6 +26,7 @@ export const ALLOWED_TAB_SCHEMES = new Set(['http:', 'https:', 'file:', 'aether:
 /** Internal pages served by the aether:// protocol. */
 export const INTERNAL_PAGES = [
   'newtab',
+  'ai',
   'settings',
   'studio',
   'history',

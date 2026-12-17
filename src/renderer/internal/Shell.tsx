@@ -7,6 +7,7 @@ import { LiquidFilterDefs } from '@common/LiquidLogo';
 
 const TITLES: Partial<Record<InternalPage, string>> = {
   newtab: 'New Tab',
+  ai: 'AI Chat',
   settings: 'Settings',
   studio: 'Aether Studio',
   history: 'History',

@@ -4,9 +4,9 @@
  * OS keychain through Electron's safeStorage and never reach a renderer, a log or the settings
  * file. Page text is only read when the user explicitly asks for it (the UI asks first).
  */
-import { net, safeStorage } from 'electron';
+import { net, safeStorage, type WebContents } from 'electron';
 import type { AiConnectionStatus, AiDetectedServer, AiMetrics } from '@shared/ai';
-import type { AiChatRequest } from '@shared/ipc';
+import type { AiChatRequest, AiStreamEvent } from '@shared/ipc';
 import type { AppDatabase } from '../db/database';
 import type { Broadcaster } from '../broadcaster';
 import type { SettingsManager } from '../managers/settings-manager';
@@ -16,6 +16,8 @@ const KEY_PREFIX = 'ai.key.';
 
 export class AiManager {
   private readonly client: AiClient;
+  /** Who asked for each running request: its answer streams back to that page only. */
+  private readonly requesters = new Map<string, WebContents>();
 
   constructor(
     private readonly db: AppDatabase,
@@ -27,7 +29,7 @@ export class AiManager {
       fetch: (url, init) => net.fetch(url, init),
       provider: (id) => this.settings.get().ai.providers.find((p) => p.id === id),
       getKey: (id) => this.getKey(id),
-      emit: (event) => this.broadcaster.toUi('ai:stream', event),
+      emit: (event) => this.deliver(event),
       emitStatus: (status) => this.broadcaster.toAll('ai:status', status),
     });
   }
@@ -90,11 +92,34 @@ export class AiManager {
     return this.client.metrics();
   }
 
-  chat(request: AiChatRequest): void {
-    void this.client.chat(request);
+  chat(request: AiChatRequest, requester: WebContents): void {
+    if (this.requesters.has(request.requestId)) throw new Error('A request with this id is already running');
+    this.requesters.set(request.requestId, requester);
+    // A page that closes or reloads mid-answer stops its request.
+    const stop = () => this.client.cancel(request.requestId);
+    const navigated = (details: { isMainFrame: boolean; isSameDocument: boolean }) => {
+      if (details.isMainFrame && !details.isSameDocument) stop();
+    };
+    requester.once('destroyed', stop);
+    requester.on('did-start-navigation', navigated);
+    void this.client.chat(request).finally(() => {
+      this.requesters.delete(request.requestId);
+      if (!requester.isDestroyed()) {
+        requester.off('destroyed', stop);
+        requester.off('did-start-navigation', navigated);
+      }
+    });
   }
 
-  cancel(requestId: string): void {
+  private deliver(event: AiStreamEvent): void {
+    const target = this.requesters.get(event.requestId);
+    if (target && !target.isDestroyed()) target.send('aether-event:ai:stream', event);
+  }
+
+  /** Only the page that started a request may stop it. */
+  cancel(requestId: string, requester?: WebContents): void {
+    const owner = this.requesters.get(requestId);
+    if (requester && owner && owner !== requester) return;
     this.client.cancel(requestId);
   }
 

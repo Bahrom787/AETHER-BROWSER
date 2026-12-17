@@ -6,7 +6,7 @@
  * position, window controls) and the current interface mode (standard, compact, immersive,
  * pure, custom), and hidden panels slide back in when revealed.
  */
-import { useCallback, useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { chromeVisibility, type FullscreenPreset } from '@shared/fullscreen';
 import type { BrowserSnapshot } from '@shared/types';
@@ -16,7 +16,7 @@ import { applyAppearance, motionDuration, resolveTheme } from '@common/theme';
 import { LiquidBackground } from '@common/LiquidBackground';
 import { LiquidFilterDefs } from '@common/LiquidLogo';
 import { activeTabOf, splitOf, targetTabOf, useSnapshot } from './hooks';
-import { useUi } from './store';
+import { pushOverlay, useUi } from './store';
 import { AiPanel } from './components/AiPanel';
 import { BookmarksBar, ExitHint, FindBar, Notices, PermissionBar } from './components/Bars';
 import { CommandPalette } from './components/CommandPalette';
@@ -30,7 +30,6 @@ import { TabList } from './components/Tabs';
 import { Toolbar } from './components/Toolbar';
 import { WindowControls } from './components/WindowControls';
 
-const SIDE_PANEL_WIDTH = 360;
 
 /** Opens a split with the active tab and the most recently used other tab, or closes it. */
 export async function toggleSplit(snapshot: BrowserSnapshot | null): Promise<void> {
@@ -46,6 +45,52 @@ export async function toggleSplit(snapshot: BrowserSnapshot | null): Promise<voi
     .sort((a, b) => b.lastActiveAt - a.lastActiveAt);
   const other = candidates[0]?.id ?? (await call('tab:create', { activate: false, afterTabId: active.id }));
   await call('split:create', [active.id, other], 'horizontal');
+}
+
+/** Drag handle on the left edge of the side panel. Page views are covered while dragging. */
+function SidePanelResizer({ width }: { width: number }) {
+  const start = (e: ReactPointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const handle = e.currentTarget;
+    handle.setPointerCapture(e.pointerId);
+    const release = pushOverlay();
+    const x0 = e.clientX;
+    let next = width;
+    const aside = handle.parentElement;
+    const move = (ev: PointerEvent) => {
+      next = Math.round(Math.min(960, Math.max(300, width + (x0 - ev.clientX))));
+      if (aside) aside.style.width = `${next}px`;
+    };
+    const up = () => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', up);
+      handle.removeEventListener('pointercancel', up);
+      release();
+      if (next !== width) void useCore.getState().updateSettings({ appearance: { sidePanelWidth: next } });
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', up);
+    handle.addEventListener('pointercancel', up);
+  };
+  const nudge = (delta: number) => void useCore.getState().updateSettings({ appearance: { sidePanelWidth: Math.min(960, Math.max(300, width + delta)) } });
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize panel"
+      aria-valuenow={width}
+      aria-valuemin={300}
+      aria-valuemax={960}
+      tabIndex={0}
+      className="absolute left-0 top-2 bottom-2 w-1.5 -translate-x-1/2 cursor-col-resize z-10 rounded-full hover:bg-[var(--ae-accent-soft)] focus-visible:bg-[var(--ae-accent-soft)] outline-none"
+      onPointerDown={start}
+      onDoubleClick={() => void useCore.getState().updateSettings({ appearance: { sidePanelWidth: 360 } })}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowLeft') nudge(20);
+        if (e.key === 'ArrowRight') nudge(-20);
+      }}
+    />
+  );
 }
 
 function useCommands() {
@@ -342,7 +387,8 @@ export function App() {
             </div>
           </main>
           {sidePanel && !htmlFullscreen ? (
-            <aside className="shrink-0 h-full py-2 pr-2" style={{ width: SIDE_PANEL_WIDTH }}>
+            <aside className="shrink-0 h-full py-2 pr-2 relative" style={{ width: a.sidePanelWidth }}>
+              <SidePanelResizer width={a.sidePanelWidth} />
               <div className="glass-solid rim rounded-[var(--ae-radius)] h-full overflow-hidden">
                 {sidePanel === 'ai' ? <AiPanel /> : sidePanel === 'devmode' ? <DevPanel /> : <DownloadsPanel />}
               </div>

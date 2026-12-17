@@ -92,7 +92,24 @@ new session.
   (the prompt can be turned off in Settings → AI assistant).
 - "Find local servers" only probes fixed loopback ports. Aether never scans the network.
 - Aether never switches to another provider, paid or not, by itself.
-- The assistant has no tools: it cannot run commands, read files or act in pages.
+- The assistant has no tools: it cannot run commands, read files or act in pages. Its system
+  prompt says so and tells it never to claim it browsed, searched or ran anything.
+- Page text and attached files are marked as untrusted data (`<<<BEGIN UNTRUSTED …>>>`) and the
+  model is told not to follow instructions inside them. Lines that look like instructions to an
+  AI are shown to the user as a warning before sending; nothing is ever acted on.
+- Before page text or a file is sent, the user sees exactly what will go. Card numbers that pass
+  the Luhn check, API keys and tokens, private keys, IBANs and `password: …` values are removed
+  first (Settings → AI assistant → Modes and privacy, on by default). This is a safety net, not
+  a guarantee: the preview is the real check.
+- Answers are rendered without raw HTML. Images in answers are not loaded (they could be used
+  to track that an answer was read); links open as normal tabs only for `http(s)` and only
+  when clicked.
+- Chats are stored in the profile's database (`ai_chats`, `ai_messages`) and are separate per
+  profile. Only `aether://ai` and the side panel can read them; other internal pages are
+  refused by `PAGE_ONLY_CHANNELS` in `src/shared/ipc.ts`. The same table keeps key management
+  on `aether://ai` and `aether://settings` only.
+- A streamed answer goes only to the page or panel that asked for it, and only that page can
+  stop it. Closing or navigating that page stops the request.
 - See [REMOTE_AI_SETUP.md](REMOTE_AI_SETUP.md) for reaching a home computer safely; LM Studio's
   port must never be exposed to the internet.
 

@@ -192,3 +192,34 @@ export function modelLabel(m: AiModelInfo): string {
   const extra = [m.quantization, m.loaded === true ? 'loaded' : m.loaded === false ? 'not loaded' : undefined].filter(Boolean);
   return extra.length ? `${m.id} (${extra.join(', ')})` : m.id;
 }
+
+/** Starting points for a new connection. The address of a remote one is the user's to fill in. */
+export interface AiConnectionTemplate {
+  id: string;
+  name: string;
+  kind: AiProviderKind;
+  baseUrl: string;
+  /** Shown in an empty address field. */
+  placeholder?: string;
+  hint: string;
+}
+
+export const AI_CONNECTION_TEMPLATES: readonly AiConnectionTemplate[] = [
+  { id: 'home-local', name: 'Home PC (this computer)', kind: 'lmstudio', baseUrl: 'http://127.0.0.1:1234/v1', hint: 'LM Studio running on this computer. Nothing leaves it.' },
+  {
+    id: 'home-remote',
+    name: 'Home PC (remote)',
+    kind: 'lmstudio',
+    baseUrl: '',
+    placeholder: 'https://home-pc.your-tailnet.ts.net/v1',
+    hint: 'LM Studio on your home computer, reached over a private network such as Tailscale. See the remote access guide.',
+  },
+  { id: 'lmstudio', name: 'LM Studio', kind: 'lmstudio', baseUrl: DEFAULT_BASE_URLS.lmstudio, hint: 'LM Studio’s local server.' },
+  { id: 'ollama', name: 'Ollama', kind: 'ollama', baseUrl: DEFAULT_BASE_URLS.ollama, hint: 'Ollama on this computer.' },
+  { id: 'llamacpp', name: 'llama.cpp server', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:8080/v1', hint: 'llama-server from llama.cpp, OpenAI-compatible API.' },
+  { id: 'openrouter', name: 'OpenRouter', kind: 'openrouter', baseUrl: DEFAULT_BASE_URLS.openrouter, hint: 'Hosted models, paid by your OpenRouter key.' },
+  { id: 'openai', name: 'OpenAI', kind: 'openai', baseUrl: DEFAULT_BASE_URLS.openai, hint: 'Hosted, paid by your OpenAI key.' },
+  { id: 'anthropic', name: 'Anthropic', kind: 'anthropic', baseUrl: DEFAULT_BASE_URLS.anthropic, hint: 'Hosted, paid by your Anthropic key.' },
+  { id: 'gemini', name: 'Google Gemini', kind: 'gemini', baseUrl: DEFAULT_BASE_URLS.gemini, hint: 'Hosted, paid by your Gemini key.' },
+  { id: 'custom', name: 'Custom', kind: 'openai-compatible', baseUrl: '', placeholder: 'http://192.168.1.20:8000/v1', hint: 'Any server with an OpenAI-compatible chat API.' },
+];
