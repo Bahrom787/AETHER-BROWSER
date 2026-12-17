@@ -166,15 +166,22 @@ export interface InvokeMap {
 
   'bookmarks:list': () => BookmarkNode[];
   'bookmarks:add': (data: { parentId: string | null; title: string; url: string | null; type: 'folder' | 'bookmark' }) => string;
-  'bookmarks:update': (id: string, patch: { title?: string; url?: string | null }) => void;
+  'bookmarks:update': (id: string, patch: { title?: string; url?: string | null; tags?: string[]; favorite?: boolean }) => void;
+  'bookmarks:tags': () => { tag: string; count: number }[];
+  'bookmarks:duplicates': () => BookmarkNode[][];
+  'bookmarks:removeDuplicates': () => number;
+  'bookmarks:importHtml': (html: string) => { added: number; skipped: number; truncated: boolean; folderId: string | null };
+  'bookmarks:exportHtml': () => string;
+  'bookmarks:exportToFile': () => boolean;
   'bookmarks:remove': (id: string) => void;
   'bookmarks:move': (id: string, parentId: string | null, position: number) => void;
   'bookmarks:findByUrl': (url: string) => BookmarkNode | null;
   'bookmarks:toggle': (url: string, title: string) => boolean;
 
   'downloads:list': () => DownloadInfo[];
-  'downloads:action': (id: string, action: 'pause' | 'resume' | 'cancel' | 'open' | 'show' | 'remove' | 'retry') => void;
+  'downloads:action': (id: string, action: 'pause' | 'resume' | 'cancel' | 'open' | 'openAnyway' | 'show' | 'remove' | 'retry') => void;
   'downloads:clear': () => void;
+  'downloads:openFolder': () => void;
 
   'permissions:respond': (promptId: string, decision: 'allow' | 'deny', remember: boolean) => void;
   'permissions:list': () => PermissionRecord[];
@@ -371,6 +378,7 @@ export const UI_CHANNELS: readonly InvokeChannel[] = [
   'downloads:list',
   'downloads:action',
   'downloads:clear',
+  'downloads:openFolder',
   'permissions:respond',
   'permissions:list',
   'permissions:set',
@@ -478,9 +486,16 @@ export const INTERNAL_CHANNELS: readonly InvokeChannel[] = [
   'bookmarks:update',
   'bookmarks:remove',
   'bookmarks:move',
+  'bookmarks:tags',
+  'bookmarks:duplicates',
+  'bookmarks:removeDuplicates',
+  'bookmarks:importHtml',
+  'bookmarks:exportHtml',
+  'bookmarks:exportToFile',
   'downloads:list',
   'downloads:action',
   'downloads:clear',
+  'downloads:openFolder',
   'permissions:list',
   'permissions:set',
   'permissions:clear',
@@ -566,6 +581,11 @@ export const PAGE_ONLY_CHANNELS: Partial<Record<InvokeChannel, readonly string[]
   'chats:folderCreate': ['ai'],
   'chats:folderRename': ['ai'],
   'chats:folderDelete': ['ai'],
+  'bookmarks:duplicates': ['bookmarks'],
+  'bookmarks:removeDuplicates': ['bookmarks'],
+  'bookmarks:importHtml': ['bookmarks'],
+  'bookmarks:exportHtml': ['bookmarks'],
+  'bookmarks:exportToFile': ['bookmarks'],
   'reader:get': ['reader'],
   'reader:setSaved': ['reader'],
   'reader:setNotes': ['reader'],

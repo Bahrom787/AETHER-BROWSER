@@ -84,8 +84,21 @@ All notable changes to Aether Browser are listed here. The format follows
   in the main frame, the way its own buttons would; pages that turn picture-in-picture off keep
   it off, and protected (DRM) streams are not touched beyond play, pause and volume. Artwork is
   shown only from https addresses. Players inside frames from other sites are not listed.
+- Bookmarks: Favorites, tags (shown in the side list and found by search), sorting by name,
+  date or address, import from a bookmarks.html file exported by Chrome, Edge, Firefox or
+  Safari (into a new "Imported" folder, web addresses only), export to bookmarks.html, and
+  "Find duplicates", which keeps the oldest bookmark of each page with the tags of the others.
+- History: a date filter (today, yesterday, last 7 or 30 days, or chosen dates), "Group by
+  site", and the number of visits of each page.
+- Downloads: time left next to the speed; a warning on files that can run programs (installers,
+  scripts, apps), which open only after a second confirmation; a note when a file came over
+  plain http from another computer, and when it was saved under a new name because the name
+  was taken; a button that opens the downloads folder.
 - Database schema v4: a table for saved articles, per profile. The database is copied to
   `aether.db.backup-v3` before the upgrade.
+- Database schema v5: bookmark tags and favorites, and a table for saved tab sets. The database
+  is copied to `aether.db.backup-v4` before the upgrade; existing bookmarks keep everything they
+  had and start with no tags.
 
 ### Changed
 - History, address bar suggestions, top sites, bookmarks and site permissions now belong to a

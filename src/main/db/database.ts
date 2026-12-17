@@ -131,6 +131,21 @@ const MIGRATIONS: string[] = [
    );
    CREATE INDEX reader_articles_profile ON reader_articles(profile_id, saved_at DESC);
    CREATE INDEX reader_articles_url ON reader_articles(profile_id, url);`,
+  // v5: bookmark tags and favorites; saved tab sets (spaces archived or saved for later).
+  `ALTER TABLE bookmarks ADD COLUMN tags TEXT NOT NULL DEFAULT '';
+   ALTER TABLE bookmarks ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0;
+   CREATE TABLE tab_sets (
+     id TEXT PRIMARY KEY,
+     profile_id TEXT NOT NULL,
+     name TEXT NOT NULL,
+     icon TEXT NOT NULL DEFAULT '',
+     color TEXT NOT NULL DEFAULT '',
+     theme_id TEXT,
+     tabs TEXT NOT NULL,
+     archived INTEGER NOT NULL DEFAULT 0,
+     created_at INTEGER NOT NULL
+   );
+   CREATE INDEX tab_sets_profile ON tab_sets(profile_id, created_at DESC);`,
 ];
 
 /** Newest schema version this build knows. */

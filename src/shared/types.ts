@@ -150,6 +150,10 @@ export interface BookmarkNode {
   url: string | null;
   position: number;
   createdAt: number;
+  /** Lower-case labels; a bookmark can have several. Folders have none. */
+  tags: string[];
+  /** Shown under Favorites on the bookmarks page and the start page. */
+  favorite: boolean;
 }
 
 export type DownloadStatus = 'progressing' | 'paused' | 'completed' | 'cancelled' | 'interrupted';
@@ -166,6 +170,12 @@ export interface DownloadInfo {
   startedAt: number;
   speed: number;
   canResume: boolean;
+  /** Set for files that can run programs (installers, scripts, apps). They open only after a second, explicit confirmation. */
+  danger: 'executable' | null;
+  /** The name the site gave, when Aether saved the file under another name because one already existed. */
+  renamedFrom: string | null;
+  /** True when the file came over plain http from another computer. */
+  insecure: boolean;
 }
 
 export type PermissionKind =

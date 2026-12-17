@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
 import { app, dialog, shell, type BrowserWindow, type DownloadItem, type Session, type WebContents } from 'electron';
 import type { DownloadInfo } from '@shared/types';
+import { isExecutableFile, isInsecureDownload } from '@shared/downloads';
 import type { AppDatabase } from '../db/database';
 import type { Broadcaster } from '../broadcaster';
 import type { SettingsManager } from './settings-manager';
@@ -42,7 +43,14 @@ export class DownloadManager {
   ) {
     for (const row of db.all<{ data: string }>('SELECT data FROM downloads ORDER BY started_at DESC LIMIT 200')) {
       try {
-        const info = JSON.parse(row.data) as DownloadInfo;
+        const stored = JSON.parse(row.data) as DownloadInfo;
+        // Rows written before these fields existed get them here.
+        const info: DownloadInfo = {
+          ...stored,
+          danger: isExecutableFile(stored.filename) ? 'executable' : null,
+          renamedFrom: stored.renamedFrom ?? null,
+          insecure: stored.insecure ?? isInsecureDownload(stored.url),
+        };
         // A download that was running when the app quit cannot continue in this session.
         if (info.status === 'progressing' || info.status === 'paused') info.status = 'interrupted';
         this.downloads.set(info.id, { info, item: null, lastBytes: 0, lastTime: 0, sourceWebContentsId: null, session: null });
@@ -83,7 +91,11 @@ export class DownloadManager {
       startedAt: Date.now(),
       speed: 0,
       canResume: false,
+      danger: isExecutableFile(item.getFilename()) ? 'executable' : null,
+      renamedFrom: null,
+      insecure: isInsecureDownload(item.getURL()),
     };
+    if (info.savePath && basename(info.savePath) !== item.getFilename()) info.renamedFrom = item.getFilename();
     const tracked: Tracked = {
       info,
       item,
@@ -108,6 +120,7 @@ export class DownloadManager {
       info.totalBytes = item.getTotalBytes();
       info.savePath = item.getSavePath() || info.savePath;
       info.filename = info.savePath ? basename(info.savePath) : info.filename;
+      if (isExecutableFile(info.filename)) info.danger = 'executable';
       info.status = state === 'interrupted' ? 'interrupted' : item.isPaused() ? 'paused' : 'progressing';
       info.canResume = item.canResume();
       this.scheduleEmit();
@@ -116,6 +129,7 @@ export class DownloadManager {
       info.receivedBytes = item.getReceivedBytes();
       info.savePath = item.getSavePath() || info.savePath;
       info.filename = info.savePath ? basename(info.savePath) : info.filename;
+      if (isExecutableFile(info.filename)) info.danger = 'executable';
       info.status = state === 'completed' ? 'completed' : state === 'cancelled' ? 'cancelled' : 'interrupted';
       info.speed = 0;
       tracked.item = null;
@@ -182,7 +196,11 @@ export class DownloadManager {
     return [...this.downloads.values()].some((d) => d.info.status === 'progressing' || d.info.status === 'paused');
   }
 
-  action(id: string, action: 'pause' | 'resume' | 'cancel' | 'open' | 'show' | 'remove' | 'retry'): void {
+  /**
+   * `open` refuses files that can run programs; `openAnyway` is what the downloads UI sends after
+   * the user confirmed a second time. Neither runs anything the user did not click.
+   */
+  action(id: string, action: 'pause' | 'resume' | 'cancel' | 'open' | 'openAnyway' | 'show' | 'remove' | 'retry'): void {
     const tracked = this.downloads.get(id);
     if (!tracked) return;
     const { item, info } = tracked;
@@ -197,6 +215,10 @@ export class DownloadManager {
         item?.cancel();
         break;
       case 'open':
+        if (info.danger) throw new Error('This file can run programs. Confirm before opening it.');
+        if (info.status === 'completed' && existsSync(info.savePath)) void shell.openPath(info.savePath);
+        break;
+      case 'openAnyway':
         if (info.status === 'completed' && existsSync(info.savePath)) void shell.openPath(info.savePath);
         break;
       case 'show':
@@ -227,6 +249,11 @@ export class DownloadManager {
       }
     }
     this.scheduleEmit(true);
+  }
+
+  /** Opens the downloads folder in the system file manager. It runs nothing in it. */
+  openFolder(): void {
+    void shell.openPath(this.directory());
   }
 
   async chooseDirectory(): Promise<string | null> {

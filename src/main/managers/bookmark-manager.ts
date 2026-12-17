@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { BookmarkNode } from '@shared/types';
+import { duplicateKey, normalizeTags, serializeBookmarksHtml, type ImportedBookmark } from '@shared/bookmark-html';
 import type { AppDatabase } from '../db/database';
 
 interface Row {
@@ -10,6 +11,8 @@ interface Row {
   url: string | null;
   position: number;
   created_at: number;
+  tags: string;
+  favorite: number;
 }
 
 const toNode = (r: Row): BookmarkNode => ({
@@ -20,6 +23,8 @@ const toNode = (r: Row): BookmarkNode => ({
   url: r.url,
   position: r.position,
   createdAt: r.created_at,
+  tags: r.tags ? r.tags.split(',').filter(Boolean) : [],
+  favorite: r.favorite === 1,
 });
 
 export const BOOKMARKS_BAR_ID = 'bar';
@@ -92,15 +97,93 @@ export class BookmarkManager {
     return id;
   }
 
-  update(id: string, patch: { title?: string; url?: string | null }, profileId = 'default'): void {
+  update(id: string, patch: { title?: string; url?: string | null; tags?: string[]; favorite?: boolean }, profileId = 'default'): void {
     const node = this.get(id, profileId);
     if (!node || isRoot(id)) return;
+    const isBookmark = node.type === 'bookmark';
     this.db.run(
-      'UPDATE bookmarks SET title = ?, url = ? WHERE id = ?',
-      patch.title ?? node.title,
-      node.type === 'bookmark' ? (patch.url ?? node.url) : null,
+      'UPDATE bookmarks SET title = ?, url = ?, tags = ?, favorite = ? WHERE id = ?',
+      (patch.title ?? node.title).slice(0, 500),
+      isBookmark ? (patch.url ?? node.url) : null,
+      isBookmark ? normalizeTags(patch.tags ?? node.tags).join(',') : '',
+      isBookmark && (patch.favorite ?? node.favorite) ? 1 : 0,
       id,
     );
+  }
+
+  /** Every tag the profile uses, with how many bookmarks carry it, most used first. */
+  tags(profileId = 'default'): { tag: string; count: number }[] {
+    const counts = new Map<string, number>();
+    for (const r of this.db.all<{ tags: string }>("SELECT tags FROM bookmarks WHERE profile_id = ? AND tags <> ''", profileId)) {
+      for (const t of r.tags.split(',')) if (t) counts.set(t, (counts.get(t) ?? 0) + 1);
+    }
+    return [...counts].map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+  }
+
+  /** Bookmarks of the same page (ignoring #fragments and a trailing slash), oldest first in each group. */
+  duplicates(profileId = 'default'): BookmarkNode[][] {
+    const groups = new Map<string, BookmarkNode[]>();
+    for (const n of this.list(profileId)) {
+      if (n.type !== 'bookmark' || !n.url) continue;
+      const key = duplicateKey(n.url);
+      groups.set(key, [...(groups.get(key) ?? []), n]);
+    }
+    return [...groups.values()].filter((g) => g.length > 1).map((g) => g.sort((a, b) => a.createdAt - b.createdAt));
+  }
+
+  /**
+   * Keeps the oldest bookmark of each page and removes the others. Tags of the removed ones are
+   * added to the one that stays, and it stays a favorite if any of them was. Returns how many
+   * were removed.
+   */
+  removeDuplicates(profileId = 'default'): number {
+    let removed = 0;
+    this.db.transaction(() => {
+      for (const [keep, ...rest] of this.duplicates(profileId)) {
+        if (!keep) continue;
+        const tags = normalizeTags([keep, ...rest].flatMap((n) => n.tags));
+        const favorite = [keep, ...rest].some((n) => n.favorite);
+        this.update(keep.id, { tags, favorite }, profileId);
+        for (const n of rest) {
+          this.db.run('DELETE FROM bookmarks WHERE id = ? AND profile_id = ?', n.id, profileId);
+          removed++;
+        }
+      }
+    });
+    return removed;
+  }
+
+  exportHtml(profileId = 'default'): string {
+    return serializeBookmarksHtml(this.list(profileId), [
+      { id: BOOKMARKS_BAR_ID, title: 'Bookmarks bar' },
+      { id: OTHER_BOOKMARKS_ID, title: 'Other bookmarks' },
+    ]);
+  }
+
+  /**
+   * Adds imported bookmarks into a new folder under "Other bookmarks", so nothing that is
+   * already there changes. Returns the new folder and how many bookmarks were added.
+   */
+  importItems(items: ImportedBookmark[], folderTitle: string, profileId = 'default'): { folderId: string; added: number } {
+    let added = 0;
+    let folderId = '';
+    this.db.transaction(() => {
+      folderId = this.add({ parentId: OTHER_BOOKMARKS_ID, type: 'folder', title: folderTitle, url: null }, profileId);
+      const walk = (list: ImportedBookmark[], parentId: string) => {
+        for (const item of list) {
+          if (item.type === 'folder') {
+            walk(item.children, this.add({ parentId, type: 'folder', title: item.title, url: null }, profileId));
+          } else if (item.url) {
+            const id = this.add({ parentId, type: 'bookmark', title: item.title, url: item.url }, profileId);
+            if (item.tags.length) this.update(id, { tags: item.tags }, profileId);
+            if (item.addedAt) this.db.run('UPDATE bookmarks SET created_at = ? WHERE id = ?', Math.min(item.addedAt, Date.now()), id);
+            added++;
+          }
+        }
+      };
+      walk(items, folderId);
+    });
+    return { folderId, added };
   }
 
   remove(id: string, profileId = 'default'): void {

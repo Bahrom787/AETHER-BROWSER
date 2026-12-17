@@ -35,6 +35,7 @@ import { ChatStore } from './ai/chat-store';
 import { chatToMarkdown, chatToText, exportFileName, type ChatMessage } from '@shared/ai-chat';
 import { PageTools } from './page-tools';
 import { IpcRouter, bool, num, oneOf, str, strArray } from './ipc';
+import { BOOKMARK_IMPORT_LIMITS, parseBookmarksHtml } from '@shared/bookmark-html';
 import { showPageMenu, showTabMenu, type ContextMenuDeps } from './context-menu';
 import { buildAppMenu } from './app-menu';
 import { installProtocol, wallpaperDir } from './protocol';
@@ -914,10 +915,33 @@ export class AetherController {
         {
           ...(patch.title !== undefined ? { title: str(patch.title, 500) } : {}),
           ...(patch.url !== undefined ? { url: patch.url === null ? null : str(patch.url, 32_768) } : {}),
+          ...(patch.tags !== undefined ? { tags: strArray(patch.tags, 50, 100) } : {}),
+          ...(patch.favorite !== undefined ? { favorite: bool(patch.favorite) } : {}),
         },
         pf(s),
       ),
     );
+    router.handle('bookmarks:tags', (s) => this.bookmarks.tags(pf(s)));
+    router.handle('bookmarks:duplicates', (s) => this.bookmarks.duplicates(pf(s)));
+    router.handle('bookmarks:removeDuplicates', (s) => this.bookmarks.removeDuplicates(pf(s)));
+    router.handle('bookmarks:exportHtml', (s) => this.bookmarks.exportHtml(pf(s)));
+    router.handle('bookmarks:exportToFile', async (s) => {
+      const html = this.bookmarks.exportHtml(pf(s));
+      const result = await dialog.showSaveDialog(this.window ?? undefined!, {
+        title: 'Export bookmarks',
+        defaultPath: `aether-bookmarks-${new Date().toISOString().slice(0, 10)}.html`,
+        filters: [{ name: 'HTML', extensions: ['html', 'htm'] }],
+      });
+      if (result.canceled || !result.filePath) return false;
+      await writeFile(result.filePath, html, 'utf8');
+      return true;
+    });
+    router.handle('bookmarks:importHtml', (s, html) => {
+      const parsed = parseBookmarksHtml(str(html, BOOKMARK_IMPORT_LIMITS.bytes + 1));
+      if (!parsed.items.length) return { added: 0, skipped: parsed.skipped, truncated: parsed.truncated, folderId: null };
+      const result = this.bookmarks.importItems(parsed.items, `Imported ${new Date().toLocaleDateString('en-CA')}`, pf(s));
+      return { ...result, skipped: parsed.skipped, truncated: parsed.truncated };
+    });
     router.handle('bookmarks:remove', (s, id) => this.bookmarks.remove(str(id, 64), pf(s)));
     router.handle('bookmarks:move', (s, id, parentId, position) =>
       this.bookmarks.move(str(id, 64), parentId === null ? null : str(parentId, 64), num(position, 0, 1e6), pf(s)),
@@ -927,9 +951,10 @@ export class AetherController {
 
     router.handle('downloads:list', () => this.downloads.list());
     router.handle('downloads:action', (_s, id, action) =>
-      this.downloads.action(str(id, 64), oneOf(action, ['pause', 'resume', 'cancel', 'open', 'show', 'remove', 'retry'] as const)),
+      this.downloads.action(str(id, 64), oneOf(action, ['pause', 'resume', 'cancel', 'open', 'openAnyway', 'show', 'remove', 'retry'] as const)),
     );
     router.handle('downloads:clear', () => this.downloads.clearFinished());
+    router.handle('downloads:openFolder', () => this.downloads.openFolder());
 
     router.handle('permissions:respond', (_s, id, decision, remember) =>
       this.permissions.respond(str(id, 64), oneOf(decision, ['allow', 'deny'] as const), bool(remember)),
