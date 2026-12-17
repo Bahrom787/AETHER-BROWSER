@@ -22,6 +22,8 @@ import type {
   PaletteColor,
   VisualDiff,
   ConsoleEntry,
+  MediaAction,
+  MediaInfo,
   PermissionDecision,
   PermissionPrompt,
   PermissionRecord,
@@ -223,6 +225,11 @@ export interface InvokeMap {
   'dev:capture': (tabId: TabId) => string | null;
   'dev:pageText': (tabId: TabId) => { contentType: string; text: string };
 
+  /** Tabs with audio or video in this session, with what is playing. */
+  'media:list': () => MediaInfo[];
+  /** Plays, pauses, seeks, sets volume or toggles picture-in-picture on the tab's main player. */
+  'media:control': (tabId: TabId, action: MediaAction, value?: number) => void;
+
   /** Opens the tab's article in reader mode, or says why it cannot. */
   'reader:open': (tabId: TabId) => { ok: true; id: string } | { ok: false; reason: string };
   'reader:get': (id: string) => ReaderArticle | null;
@@ -408,6 +415,8 @@ export const UI_CHANNELS: readonly InvokeChannel[] = [
   'dev:clearConsole',
   'dev:multiView',
   'reader:open',
+  'media:list',
+  'media:control',
   'perf:metrics',
   'ext:list',
   'ext:load',

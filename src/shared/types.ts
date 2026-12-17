@@ -31,6 +31,8 @@ export interface TabState {
   audible: boolean;
   /** A video or audio element is playing, even without sound. Such tabs never sleep. */
   mediaPlaying: boolean;
+  /** When this page last started playing audio or video; null after it navigates or sleeps. */
+  mediaAt: number | null;
   /** The tab has no live renderer process: it was restored lazily or put to sleep. */
   sleeping: boolean;
   crashed: boolean;
@@ -319,3 +321,27 @@ export interface UpdateStatus {
   percent?: number;
   message?: string;
 }
+
+/** What the media center shows for one tab. Read from the page's own media element and Media Session. */
+export interface MediaInfo {
+  tabId: string;
+  title: string;
+  artist: string | null;
+  album: string | null;
+  /** https image from the page's Media Session, if any. */
+  artwork: string | null;
+  site: string;
+  playing: boolean;
+  hasVideo: boolean;
+  /** Element volume 0..1 (the page's own player may show a different control). */
+  volume: number;
+  currentTime: number;
+  duration: number | null;
+  /** The page allows picture-in-picture for this video. */
+  canPip: boolean;
+  inPip: boolean;
+  /** The page's Media Session state: playing, paused or none. */
+  sessionState: string;
+}
+
+export type MediaAction = 'play' | 'pause' | 'pip' | 'seek' | 'volume';

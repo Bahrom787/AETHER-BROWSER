@@ -314,9 +314,12 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
       this.consoleLogs.set(tabId, list);
     });
     wc.on('did-start-navigation', (details) => {
-      if (details.isMainFrame && !details.isSameDocument) this.consoleLogs.delete(tabId);
+      if (details.isMainFrame && !details.isSameDocument) {
+        this.consoleLogs.delete(tabId);
+        if (this.model.getTab(tabId)?.mediaAt) update({ mediaPlaying: false, mediaAt: null });
+      }
     });
-    wc.on('media-started-playing', () => update({ mediaPlaying: true }));
+    wc.on('media-started-playing', () => update({ mediaPlaying: true, mediaAt: Date.now() }));
     wc.on('media-paused', () => update({ mediaPlaying: false }));
     wc.on('did-finish-load', () => debugLog('loaded', tabId, wc.getURL()));
     wc.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
@@ -421,6 +424,7 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     tab.loading = false;
     tab.audible = false;
     tab.mediaPlaying = false;
+    tab.mediaAt = null;
     this.consoleLogs.delete(tabId);
     // The user switched to the tab while it was going to sleep: wake it straight away.
     if (this.model.visibleTabIds().includes(tabId)) this.ensureView(tab);

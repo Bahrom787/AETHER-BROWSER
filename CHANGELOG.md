@@ -77,6 +77,13 @@ All notable changes to Aether Browser are listed here. The format follows
   Key ideas or Translate (Russian, English, Uzbek) with your AI connection, which attach the
   article to the assistant and wait for you to press Send. The reader reads only what the page
   already shows you; pages that ask not to be archived (robots `noarchive`) are not saved.
+- Media Center (Ctrl+Alt+M / ⌘⌥M, Tools menu, or the music button that shows in the toolbar
+  while a tab plays): every tab that played audio or video, with the title and artist the page
+  gives through the Media Session API, play and pause, position, volume, tab mute,
+  picture-in-picture and a button to go to the tab. The controls act on the page's own player
+  in the main frame, the way its own buttons would; pages that turn picture-in-picture off keep
+  it off, and protected (DRM) streams are not touched beyond play, pause and volume. Artwork is
+  shown only from https addresses. Players inside frames from other sites are not listed.
 - Database schema v4: a table for saved articles, per profile. The database is copied to
   `aether.db.backup-v3` before the upgrade.
 

@@ -98,6 +98,7 @@ export function buildAppMenu(run: (id: CommandId) => void): Menu {
       submenu: [
         { label: 'AI Assistant', click: () => run('ai.toggle') },
         { label: 'Dev Studio', click: () => run('devmode.toggle') },
+        { label: 'Media Center', click: () => run('media.panel') },
         { label: 'Developer Tools', click: () => run('devtools.toggle') },
         { label: 'Take Screenshot', click: () => run('page.screenshot') },
       ],

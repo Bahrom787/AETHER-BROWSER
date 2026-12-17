@@ -6,7 +6,7 @@
 import { app, nativeImage, type WebContents } from 'electron';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { A11yIssue, PageInfo, PageMeta, PagePerformance, PaletteColor, VisualDiff } from '@shared/types';
+import type { A11yIssue, MediaAction, MediaInfo, PageInfo, PageMeta, PagePerformance, PaletteColor, VisualDiff } from '@shared/types';
 import { diffBitmaps, type Bitmap } from './visual-diff';
 import { readerScript, type ExtractResult } from './reader-extract';
 import type { TabManager } from './managers/tab-manager';
@@ -18,6 +18,53 @@ let readerSource: string | undefined;
 
 async function runIsolated<T>(wc: WebContents, code: string): Promise<T> {
   return (await wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code }], false)) as T;
+}
+
+/** Picks the page's main player: the one playing, else the longest. Shared by both scripts. */
+const PICK_MEDIA = `
+  const els = [...document.querySelectorAll('video, audio')];
+  const media = els.find((e) => !e.paused && !e.ended) || els.slice().sort((a, b) => (Number.isFinite(b.duration) ? b.duration : 0) - (Number.isFinite(a.duration) ? a.duration : 0))[0] || null;
+`;
+
+const MEDIA_INFO_SCRIPT = `(() => {
+  ${PICK_MEDIA}
+  if (!media) return null;
+  const ms = navigator.mediaSession;
+  const md = ms && ms.metadata;
+  const art = md && md.artwork && md.artwork.length ? String(md.artwork[md.artwork.length - 1].src || '') : '';
+  return {
+    title: String((md && md.title) || document.title || ''),
+    artist: md && md.artist ? String(md.artist) : null,
+    album: md && md.album ? String(md.album) : null,
+    artwork: art.startsWith('https://') ? art : null,
+    playing: !media.paused && !media.ended,
+    hasVideo: media.tagName === 'VIDEO',
+    volume: media.volume,
+    currentTime: media.currentTime,
+    duration: Number.isFinite(media.duration) ? media.duration : null,
+    canPip: media.tagName === 'VIDEO' && !!document.pictureInPictureEnabled && !media.disablePictureInPicture,
+    inPip: !!document.pictureInPictureElement,
+    sessionState: ms ? ms.playbackState : 'none',
+  };
+})()`;
+
+function mediaControlScript(action: string, value: number): string {
+  return `(async () => {
+    ${PICK_MEDIA}
+    if (!media) return false;
+    const action = ${JSON.stringify(action)};
+    const value = ${JSON.stringify(value)};
+    if (action === 'play') await media.play();
+    else if (action === 'pause') media.pause();
+    else if (action === 'seek') media.currentTime = Math.max(0, Math.min(value, Number.isFinite(media.duration) ? media.duration : value));
+    else if (action === 'volume') media.volume = Math.max(0, Math.min(1, value));
+    else if (action === 'pip') {
+      if (document.pictureInPictureElement) await document.exitPictureInPicture();
+      else if (media.tagName === 'VIDEO' && document.pictureInPictureEnabled && !media.disablePictureInPicture) await media.requestPictureInPicture();
+      else return false;
+    }
+    return true;
+  })()`;
 }
 
 const PAGE_META_SCRIPT = `(() => {
@@ -363,6 +410,22 @@ export class PageTools {
   }
 
   /** Reads the visible text of the page. Only called on an explicit user action. */
+  /** What the tab's main player is doing (main frame only). */
+  async mediaInfo(tabId: string): Promise<Omit<MediaInfo, 'tabId' | 'site'> | null> {
+    const wc = this.wc(tabId);
+    return runIsolated<Omit<MediaInfo, 'tabId' | 'site'> | null>(wc, MEDIA_INFO_SCRIPT).catch(() => null);
+  }
+
+  /**
+   * Acts on the tab's main player as if the user pressed its own control: the call counts as a
+   * user gesture (needed for play and picture-in-picture) because the user clicked in Aether.
+   * Pages that turn picture-in-picture off keep it off.
+   */
+  async mediaControl(tabId: string, action: MediaAction, value: number): Promise<boolean> {
+    const wc = this.wc(tabId);
+    return (await wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: mediaControlScript(action, value) }], true)) as boolean;
+  }
+
   /** Finds the page's main article for reader mode (see reader-extract.ts). */
   async article(tabId: string): Promise<{ url: string; result: ExtractResult }> {
     const wc = this.wc(tabId);

@@ -1104,6 +1104,20 @@ export class AetherController {
       return { contentType: result.contentType, text: result.text };
     });
 
+    router.handle('media:list', async () => {
+      const candidates = this.model.tabs.filter((t) => t.mediaAt !== null && !t.sleeping && !t.crashed).sort((a, b) => (b.mediaAt ?? 0) - (a.mediaAt ?? 0));
+      const list = await Promise.all(
+        candidates.slice(0, 12).map(async (t) => {
+          const info = await this.tools.mediaInfo(t.id).catch(() => null);
+          return info ? { ...info, tabId: t.id, site: hostOf(t.url), title: (info.title || t.title).slice(0, 300) } : null;
+        }),
+      );
+      return list.filter((m): m is NonNullable<typeof m> => m !== null);
+    });
+    router.handle('media:control', async (_s, id, action, value) => {
+      const ok = await this.tools.mediaControl(tab(id), oneOf(action, ['play', 'pause', 'pip', 'seek', 'volume'] as const), value === undefined ? 0 : num(value, 0, 1e7));
+      if (!ok && action === 'pip') throw new Error('This video does not allow picture-in-picture.');
+    });
     router.handle('reader:open', (_s, id) => this.openReader(tab(id)));
     router.handle('reader:get', (s, id) => this.reader.get(pf(s), str(id, 64)));
     router.handle('reader:setSaved', (s, id, saved) => this.reader.setSaved(pf(s), str(id, 64), bool(saved)));

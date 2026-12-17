@@ -6,7 +6,7 @@ import type { AppNotice, DownloadInfo, PermissionPrompt } from '@shared/types';
 import type { ContextAction } from '@shared/ipc';
 import { call, on } from '@common/api';
 
-export type SidePanel = 'ai' | 'devmode' | 'downloads' | null;
+export type SidePanel = 'ai' | 'devmode' | 'downloads' | 'media' | null;
 
 interface UiState {
   paletteOpen: boolean;

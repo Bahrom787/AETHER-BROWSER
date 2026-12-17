@@ -50,6 +50,7 @@ export function newTabState(partial: Partial<TabState> & Pick<TabState, 'workspa
     muted: false,
     audible: false,
     mediaPlaying: false,
+    mediaAt: null,
     sleeping: true,
     crashed: false,
     zoom: 1,

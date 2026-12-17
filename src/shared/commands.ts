@@ -52,6 +52,7 @@ export type CommandId =
   | 'ai.toggle'
   | 'ai.open'
   | 'devmode.toggle'
+  | 'media.panel'
   | 'reader.toggle'
   | 'extensions.panel'
   | 'workspace.next'
@@ -125,6 +126,7 @@ export const COMMANDS: CommandDefinition[] = [
   { id: 'ai.toggle', title: 'AI Assistant', category: 'Tools', defaultKey: 'CmdOrCtrl+Shift+Space' },
   { id: 'ai.open', title: 'AI Chat in a tab', category: 'Tools', defaultKey: null },
   { id: 'devmode.toggle', title: 'Dev Studio panel', category: 'Tools', defaultKey: 'CmdOrCtrl+Shift+E' },
+  { id: 'media.panel', title: 'Media Center', category: 'Tools', defaultKey: 'CmdOrCtrl+Alt+M' },
   { id: 'reader.toggle', title: 'Reader mode', category: 'Tools', defaultKey: 'CmdOrCtrl+Alt+R' },
   { id: 'extensions.panel', title: 'Extensions panel', category: 'Tools', defaultKey: 'CmdOrCtrl+Shift+X' },
   { id: 'workspace.next', title: 'Next workspace', category: 'Workspaces', defaultKey: 'Ctrl+Alt+Right' },

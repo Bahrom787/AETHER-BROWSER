@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Music,
   Bot,
   Columns2,
   Command,
@@ -99,6 +100,12 @@ export function Toolbar({ tab, compact }: { tab: TabState | null; compact: boole
           active: inReader,
           disabled: !tab || (!inReader && !/^https?:/.test(tab.url)),
         });
+      }
+      case 'media': {
+        const playing = snapshot?.tabs.filter((t) => t.mediaPlaying || t.audible).length ?? 0;
+        const hasMedia = Boolean(snapshot?.tabs.some((t) => t.mediaAt !== null && !t.sleeping));
+        if (!hasMedia && ui.sidePanel !== 'media') return null;
+        return button('media', 'Media Center', <Music />, () => ui.togglePanel('media'), { active: ui.sidePanel === 'media', badge: playing });
       }
       case 'downloads':
         return button('downloads', 'Downloads', <Download />, () => ui.togglePanel('downloads'), { active: ui.sidePanel === 'downloads', badge: activeDownloads });

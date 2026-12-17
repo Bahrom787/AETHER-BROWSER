@@ -22,6 +22,7 @@ import { BookmarksBar, ExitHint, FindBar, Notices, PermissionBar } from './compo
 import { CommandPalette } from './components/CommandPalette';
 import { ContentArea, SplitBar } from './components/ContentArea';
 import { DevPanel } from './components/DevPanel';
+import { MediaPanel } from './components/MediaPanel';
 import { DownloadsPanel } from './components/DownloadsPanel';
 import { ExtensionsAnchor } from './components/ExtensionsAnchor';
 import { Omnibox } from './components/Omnibox';
@@ -127,6 +128,9 @@ function useCommands() {
           break;
         case 'devmode.toggle':
           ui.togglePanel('devmode');
+          break;
+        case 'media.panel':
+          ui.togglePanel('media');
           break;
         case 'split.toggle':
           void toggleSplit(core.snapshot);
@@ -390,7 +394,7 @@ export function App() {
             <aside className="shrink-0 h-full py-2 pr-2 relative" style={{ width: a.sidePanelWidth }}>
               <SidePanelResizer width={a.sidePanelWidth} />
               <div className="glass-solid rim rounded-[var(--ae-radius)] h-full overflow-hidden">
-                {sidePanel === 'ai' ? <AiPanel /> : sidePanel === 'devmode' ? <DevPanel /> : <DownloadsPanel />}
+                {sidePanel === 'ai' ? <AiPanel /> : sidePanel === 'devmode' ? <DevPanel /> : sidePanel === 'media' ? <MediaPanel /> : <DownloadsPanel />}
               </div>
             </aside>
           ) : null}
