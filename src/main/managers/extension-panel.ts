@@ -51,6 +51,8 @@ export class ExtensionPanel {
   private pageRect: Rect | null = null;
   /** True while a surface of the browser UI (the palette, a menu) covers the page area. */
   private covered = false;
+  /** A page asked for by a pinned toolbar button. */
+  private pending: { id: string; page: ExtensionPage } | null = null;
 
   constructor(private readonly deps: ExtensionPanelDeps) {}
 
@@ -167,6 +169,30 @@ export class ExtensionPanel {
     // If the keyboard was in the extension page, keep it in the panel so Esc keeps working.
     // Focus is never moved when it was somewhere else, such as the page the user is reading.
     if (pageHadFocus && panel && !panel.isDestroyed() && this.panelBounds) panel.focus();
+  }
+
+  /**
+   * Opens the panel's view (if needed) on an extension page, for a pinned toolbar button.
+   * The panel page may still be loading, so the request is also kept until it asks for it.
+   */
+  request(id: string, which: ExtensionPage): void {
+    const info = this.deps.extension(id);
+    if (!info || !(which === 'popup' ? info.popup : info.options)) throw new Error('This extension has no such page.');
+    this.pending = { id, page: which };
+    const panel = this.panel?.webContents;
+    if (panel && !panel.isDestroyed() && !panel.isLoading()) panel.send('aether-event:ext:open', this.pending);
+  }
+
+  /** The request made before the panel page was ready, handed over once. */
+  takePending(): { id: string; page: ExtensionPage } | null {
+    const pending = this.pending;
+    this.pending = null;
+    return pending;
+  }
+
+  /** Closes the extension page if it belongs to this extension (it was turned off or removed). */
+  closeIfShowing(id: string): void {
+    if (this.pageId === id) this.closePage();
   }
 
   /** The panel asked to close (its close button or Esc). */

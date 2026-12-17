@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { localize, safeExtensionPath, summarizeManifest } from '../../src/main/extension-manifest';
+import { diagnoseManifest, localize, safeExtensionPath, summarizeManifest } from '../../src/main/extension-manifest';
 
 describe('extension manifest', () => {
   it('keeps paths inside the extension folder', () => {
@@ -32,5 +32,33 @@ describe('extension manifest', () => {
       icon: 'b.png',
     });
     expect(summarizeManifest({ manifest_version: 3, action: { default_popup: '../escape.html' } }, {})).toMatchObject({ popup: null, options: null, icon: null });
+  });
+
+  it('lists permissions, site access and author', () => {
+    const summary = summarizeManifest(
+      {
+        manifest_version: 3,
+        author: 'Jane',
+        permissions: ['storage', 'tabs', 'https://a.example/*'],
+        host_permissions: ['<all_urls>'],
+        content_scripts: [{ matches: ['http://127.0.0.1/*'] }, { matches: [42] }],
+      },
+      {},
+    );
+    expect(summary.author).toBe('Jane');
+    expect(summary.permissions).toEqual(['storage', 'tabs']);
+    expect(summary.hostPermissions).toEqual(['https://a.example/*', '<all_urls>', 'http://127.0.0.1/*']);
+    expect(summary.issues).toEqual([]);
+  });
+
+  it('names the parts of an extension that Electron does not provide', () => {
+    const issues = diagnoseManifest({ manifest_version: 3, permissions: ['storage', 'contextMenus', 'notifications', 'activeTab'], side_panel: { default_path: 'p.html' } });
+    expect(issues).toHaveLength(2);
+    expect(issues[0]).toContain('contextMenus (right-click menu items)');
+    expect(issues[0]).toContain('notifications');
+    expect(issues[0]).toContain('side_panel');
+    expect(issues[1]).toContain('activeTab');
+    expect(diagnoseManifest({ manifest_version: 2 })[0]).toContain('Manifest V2');
+    expect(diagnoseManifest({})[0]).toContain('no valid manifest_version');
   });
 });

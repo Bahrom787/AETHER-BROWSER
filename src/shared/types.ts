@@ -341,6 +341,16 @@ export interface ExtensionInfo {
   options: string | null;
   /** Icon as a data: URL, or null when the manifest has none we can read. */
   icon: string | null;
+  author: string;
+  enabled: boolean;
+  /** Shown as a button in the toolbar that opens its popup. */
+  pinned: boolean;
+  permissions: string[];
+  hostPermissions: string[];
+  /** What will not work in Aether, from the manifest. */
+  issues: string[];
+  /** Why the extension did not load, when it did not. */
+  error: string | null;
 }
 
 /** Which page of an extension the extensions panel shows. */

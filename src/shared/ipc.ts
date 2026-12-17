@@ -265,7 +265,15 @@ export interface InvokeMap {
 
   'ext:list': () => ExtensionInfo[];
   'ext:load': () => ExtensionInfo | null;
-  'ext:remove': (id: string) => void;
+  'ext:remove': (idOrPath: string) => void;
+  /** Turns a listed extension (by folder) off or back on. */
+  'ext:setEnabled': (path: string, enabled: boolean) => void;
+  /** Shows or hides a toolbar button for a listed extension (by folder). */
+  'ext:setPinned': (path: string, pinned: boolean) => void;
+  /** Opens the extensions panel on an extension's popup (from a pinned toolbar button). */
+  'ext:requestPage': (id: string, page: ExtensionPage) => void;
+  /** The page the panel was asked to open before it was ready, once. */
+  'ext:takePending': () => { id: string; page: ExtensionPage } | null;
   /** Shows an extension's popup or options page inside the extensions panel. */
   'ext:openPage': (id: string, page: ExtensionPage) => void;
   /** Where the panel's page area is, in UI pixels; null hides the page (panel closed or covered). */
@@ -309,6 +317,8 @@ export interface EventMap {
   'ext:panelClosed': true;
   /** Sent to the extensions panel when the extension page inside it closed. */
   'ext:pageClosed': true;
+  /** The panel should open this extension page (a pinned toolbar button was pressed). */
+  'ext:open': { id: string; page: ExtensionPage };
 }
 
 export type EventChannel = keyof EventMap;
@@ -447,6 +457,7 @@ export const UI_CHANNELS: readonly InvokeChannel[] = [
   'ext:load',
   'ext:remove',
   'ext:panel',
+  'ext:requestPage',
   'media:pickWallpaper',
   'app:info',
 ];
@@ -462,6 +473,7 @@ export const PANEL_CHANNELS: readonly InvokeChannel[] = [
   'ext:pageBounds',
   'ext:closePage',
   'ext:closePanel',
+  'ext:takePending',
 ];
 
 /**
@@ -563,6 +575,8 @@ export const INTERNAL_CHANNELS: readonly InvokeChannel[] = [
   'ext:list',
   'ext:load',
   'ext:remove',
+  'ext:setEnabled',
+  'ext:setPinned',
   'media:pickWallpaper',
   'app:info',
   'update:status',
@@ -613,6 +627,10 @@ export const PAGE_ONLY_CHANNELS: Partial<Record<InvokeChannel, readonly string[]
   'tab:reopenClosed': ['newtab'],
   'tabs:recentlyClosed': ['newtab'],
   'workspace:activate': ['newtab', 'settings'],
+  'ext:setEnabled': ['extensions'],
+  'ext:setPinned': ['extensions'],
+  'ext:remove': ['extensions'],
+  'ext:load': ['extensions'],
   'spaces:list': ['settings', 'newtab'],
   'spaces:saveTabs': ['settings'],
   'spaces:archive': ['settings'],
@@ -639,7 +657,7 @@ export const PAGE_ONLY_CHANNELS: Partial<Record<InvokeChannel, readonly string[]
 };
 
 /** Events the extensions panel listens to. */
-export const PANEL_EVENTS: readonly EventChannel[] = [...INTERNAL_EVENTS.filter((e) => e !== 'ai:stream' && e !== 'chats:changed'), 'ext:pageClosed'];
+export const PANEL_EVENTS: readonly EventChannel[] = [...INTERNAL_EVENTS.filter((e) => e !== 'ai:stream' && e !== 'chats:changed'), 'ext:pageClosed', 'ext:open'];
 
 export interface AetherBridge {
   invoke<C extends InvokeChannel>(channel: C, ...args: Parameters<InvokeMap[C]>): Promise<Awaited<ReturnType<InvokeMap[C]>>>;

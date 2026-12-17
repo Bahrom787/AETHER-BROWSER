@@ -52,13 +52,30 @@ export default function ExtPanel() {
   const [open, setOpen] = useState<OpenPage | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const reload = () => void call('ext:list').then(setList, (e: unknown) => setError(errorText(e)));
+  // Turned-off and failed extensions stay on the Extensions page; the panel shows the running ones.
+  const reload = () => void call('ext:list').then((all) => setList(all.filter((x) => x.enabled && x.id && !x.error)), (e: unknown) => setError(errorText(e)));
 
   useEffect(() => {
     document.title = 'Extensions';
     startCoreSync();
     reload();
     const off = on('ext:pageClosed', () => setOpen(null));
+    // A pinned toolbar button asked for an extension's popup.
+    const openRequested = async (req: { id: string; page: ExtensionPage } | null) => {
+      if (!req) return;
+      const all = await call('ext:list');
+      const x = all.find((e) => e.id === req.id);
+      if (!x) return;
+      setError(null);
+      try {
+        await call('ext:openPage', x.id, req.page);
+        setOpen({ id: x.id, name: x.name, page: req.page });
+      } catch (e) {
+        setError(errorText(e));
+      }
+    };
+    const offOpen = on('ext:open', (req) => void call('ext:takePending').then(() => openRequested(req)));
+    void call('ext:takePending').then(openRequested);
     // The list may change on the Extensions page while the panel is hidden.
     const onVisible = () => {
       if (document.visibilityState === 'visible') reload();
@@ -66,6 +83,7 @@ export default function ExtPanel() {
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       off();
+      offOpen();
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, []);

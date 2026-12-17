@@ -52,6 +52,7 @@ export const TOOLBAR_ITEMS = [
   'split',
   'ai',
   'devmode',
+  'extensions',
   'mode',
   'palette',
   'menu',
@@ -345,8 +346,14 @@ export const settingsSchema = z.object({
     })
     .default({ theme: 'auto', font: 'serif', fontSize: 19, lineHeight: 1.65, width: 700 }),
   extensions: z
-    .object({ paths: z.array(z.string().max(4096)).max(50).default([]) })
-    .default({ paths: [] }),
+    .object({
+      paths: z.array(z.string().max(4096)).max(50).default([]),
+      /** Folders that are in the list but turned off. */
+      disabled: z.array(z.string().max(4096)).max(50).default([]),
+      /** Folders whose extension has a button in the toolbar. */
+      pinned: z.array(z.string().max(4096)).max(50).default([]),
+    })
+    .default({ paths: [], disabled: [], pinned: [] }),
   savedThemes: z
     .array(z.object({ id: z.string(), name: z.string().max(80), appearance: z.record(z.string(), z.unknown()) }))
     .max(30)

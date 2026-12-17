@@ -52,8 +52,9 @@ test('Aether Studio changes apply to settings', async () => {
   await address.press('Enter');
   const studio = await tabPage(ctx.app, 'aether://studio');
   await expect(studio.getByRole('heading', { name: 'Aether Studio' })).toBeVisible();
-  const cards = studio.locator('button[aria-pressed]');
-  await expect(cards).toHaveCount(12);
+  // The gallery's own filter buttons also use aria-pressed, so count the cards in the gallery.
+  const cards = studio.getByTestId('theme-gallery').locator('button[aria-pressed]');
+  await expect(cards).toHaveCount(20);
   await cards.nth(3).click();
   await expect(cards.nth(3)).toHaveAttribute('aria-pressed', 'true');
   const themeId = await studio.evaluate(async () => {

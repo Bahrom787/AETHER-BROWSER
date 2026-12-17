@@ -36,6 +36,7 @@ const TOOLBAR_LABELS: Record<ToolbarItem, string> = {
   split: 'Split View',
   ai: 'AI assistant',
   devmode: 'Dev Studio',
+  extensions: 'Extensions',
   mode: 'Interface mode',
   palette: 'Command palette',
   menu: 'Menu',

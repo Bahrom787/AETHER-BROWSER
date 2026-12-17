@@ -112,6 +112,14 @@ All notable changes to Aether Browser are listed here. The format follows
   history, and archived workspaces; Workspaces; AI server, showing the state Aether last saw
   for the active connection with "Check now"; Local projects from Dev Studio) and a minimal
   mode with only the search box. The widget layout is kept while minimal mode is on.
+- Extensions page: each extension shows its icon, version, author, API permissions and site
+  access (host permissions and content script matches), and lists, in plain words, the
+  permissions and manifest keys that Electron does not provide (for example context menus,
+  notifications or a side panel) or does not document. Extensions can be turned off and on
+  without removing them, pinned to the toolbar (the button opens the popup in the extensions
+  panel), opened on their options page, searched, and removed (the folder stays on disk).
+  A folder that no longer loads stays in the list with the reason. An "Extensions" toolbar
+  button can be added in Aether Studio.
 - Database schema v4: a table for saved articles, per profile. The database is copied to
   `aether.db.backup-v3` before the upgrade.
 - Database schema v5: bookmark tags and favorites, and a table for saved tab sets. The database

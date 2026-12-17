@@ -1319,7 +1319,21 @@ export class AetherController {
 
     router.handle('ext:list', () => this.extensions.list());
     router.handle('ext:load', () => this.extensions.pickAndLoad(this.window));
-    router.handle('ext:remove', (_s, id) => this.extensions.remove(str(id, 64)));
+    router.handle('ext:remove', (_s, idOrPath) => {
+      const key = str(idOrPath, 4096);
+      const info = this.extensions.list().find((x) => x.id === key || x.path === key);
+      if (info?.id) this.extensionPanel.closeIfShowing(info.id);
+      this.extensions.remove(key);
+    });
+    router.handle('ext:setEnabled', async (_s, path, enabled) => {
+      const key = str(path, 4096);
+      const id = this.extensions.list().find((x) => x.path === key)?.id;
+      if (id && !bool(enabled)) this.extensionPanel.closeIfShowing(id);
+      await this.extensions.setEnabled(key, bool(enabled));
+    });
+    router.handle('ext:setPinned', (_s, path, pinned) => this.extensions.setPinned(str(path, 4096), bool(pinned)));
+    router.handle('ext:requestPage', (_s, id, page) => this.extensionPanel.request(str(id, 64), oneOf(page, ['popup', 'options'] as const)));
+    router.handle('ext:takePending', () => this.extensionPanel.takePending());
     const rect = (value: unknown) => {
       if (value === null) return null;
       const r = value as { x: unknown; y: unknown; width: unknown; height: unknown };
