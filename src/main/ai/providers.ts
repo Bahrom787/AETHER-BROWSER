@@ -3,6 +3,7 @@
  * streamed responses, so they can be unit-tested without network access.
  */
 import type { AiModelInfo } from '@shared/ai';
+import { networkOfHost } from '@shared/network';
 import type { AiChatMessage } from '@shared/ipc';
 import type { AiParams, AiProviderKind } from '@shared/settings';
 
@@ -15,13 +16,24 @@ export interface HttpRequest {
   method: 'GET' | 'POST';
 }
 
-/** Remote endpoints must use HTTPS; plain HTTP is only accepted for local servers. */
+/**
+ * Servers on the internet must use HTTPS. Plain HTTP is accepted on this computer and on
+ * private networks (LAN, Tailscale, WireGuard), where the interface says it is not encrypted
+ * by Aether. Certificate checks are never skipped.
+ */
 export function validateBaseUrl(raw: string): string {
-  const url = new URL(raw);
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || url.hostname.endsWith('.local');
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) {
-    throw new Error('Use an https:// address (http:// is only allowed for local servers).');
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error('Enter a full server address, for example http://127.0.0.1:1234/v1.');
   }
+  if (url.username || url.password) throw new Error('Put the API token in the token field, not in the address.');
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('Use an http:// or https:// address.');
+  if (url.protocol === 'http:' && networkOfHost(url.hostname) === 'internet') {
+    throw new Error('Use an https:// address for servers on the internet (http:// is only allowed on this computer and private networks).');
+  }
+  url.hash = '';
   return url.toString().replace(/\/+$/, '');
 }
 

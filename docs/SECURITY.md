@@ -79,10 +79,22 @@ new session.
 
 - Keys are encrypted with Electron `safeStorage` (Keychain on macOS, DPAPI on Windows) and
   never written in plain text. If the system cannot encrypt, Aether refuses to save the key.
-- Nothing from a page is sent unless the user chooses to include it. For remote providers Aether
-  asks each time before sending page text (this prompt can be turned off in Settings → AI
-  assistant). Local providers (Ollama, LM Studio) stay on the machine.
+- Keys and tokens are decrypted only in the main process, sent only in request headers to the
+  server they belong to, and never reach a renderer, a log, the settings file or an exported
+  theme. An address with a user name or password in it is refused.
+- Server addresses are sorted by where they are (`src/shared/network.ts`): this computer
+  (loopback), a private network (LAN, Tailscale, other VPNs) or the internet. Plain `http://`
+  is accepted on this computer and on private networks only; internet servers need `https://`
+  and a valid certificate.
+- Nothing from a page is sent unless the user chooses to include it. Before page text goes to a
+  server that is not on this computer, Aether asks each time and says whether the server is on
+  the private network or the internet, and reminds the user to check the organization's rules
+  (the prompt can be turned off in Settings → AI assistant).
+- "Find local servers" only probes fixed loopback ports. Aether never scans the network.
+- Aether never switches to another provider, paid or not, by itself.
 - The assistant has no tools: it cannot run commands, read files or act in pages.
+- See [REMOTE_AI_SETUP.md](REMOTE_AI_SETUP.md) for reaching a home computer safely; LM Studio's
+  port must never be exposed to the internet.
 
 ## Updates and releases
 

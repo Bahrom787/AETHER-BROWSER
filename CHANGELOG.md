@@ -27,6 +27,11 @@ All notable changes to Aether Browser are listed here. The format follows
 - Under each answer: time to first token, total time and, when the server reports them, tokens
   and tokens per second.
 - docs/LM_STUDIO_SETUP.md.
+- Remote AI servers on a private network: plain `http://` is accepted for LAN and VPN addresses
+  (Tailscale `100.64.0.0/10` and `*.ts.net`, RFC 1918, IPv6 unique-local, `.local`, `.lan`),
+  and the assistant shows whether a server is on this computer, a private network or the
+  internet. docs/REMOTE_AI_SETUP.md explains Tailscale Serve, which keeps LM Studio off the
+  network and the internet.
 
 ### Changed
 - History, address bar suggestions, top sites, bookmarks and site permissions now belong to a
@@ -38,6 +43,10 @@ All notable changes to Aether Browser are listed here. The format follows
   with its back and forward history, instead of keeping the old profile's cookies.
 
 - Requests to the same AI server now run one after another instead of in parallel.
+- Only loopback addresses count as "this computer": `.local` names used to skip the question
+  before page text was sent, though they are other computers on the network. Aether now asks
+  before page text goes to any server that is not on this computer.
+- An AI server address with a user name or password in it is refused.
 - LM Studio and Ollama default to `127.0.0.1` instead of `localhost`, which could resolve to
   IPv6 and look like a stopped server.
 - AI errors name the cause and the next step: server not running, no model loaded, model not

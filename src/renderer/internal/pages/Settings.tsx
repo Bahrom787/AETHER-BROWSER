@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AI_PROVIDER_KINDS, KEY_OPTIONAL, KEY_REQUIRED, modelLabel, newProviderConfig, type AiConnectionStatus, type AiDetectedServer } from '@shared/ai';
-import { StartServerSteps, StatusDot, statusText } from '@common/ai-status';
+import { NetworkNote, StartServerSteps, StatusDot, statusText } from '@common/ai-status';
 import { COMMANDS, acceleratorFromInput, formatAccelerator, type CommandId } from '@shared/commands';
 import { UI_MODES, type FullscreenPreset } from '@shared/fullscreen';
 import { effectiveKeybindings, type AiProviderConfig, type AiProviderKind } from '@shared/settings';
@@ -597,7 +597,10 @@ function AiSettings() {
   return (
     <>
       <Section title="AI assistant" description="You pick the provider and the model. Aether only sends what you type, and a page’s text only when you choose to include it.">
-        <Field label="Ask before sending page content to a remote provider" hint="Local providers like Ollama or LM Studio keep everything on this computer.">
+        <Field
+          label="Ask before sending page content off this computer"
+          hint="Applies to servers on your private network (for example your home PC over Tailscale) and on the internet. A server on this computer keeps everything here."
+        >
           <Toggle checked={ai.confirmBeforeSendingPage} onChange={(v) => void replace('ai', { ...ai, confirmBeforeSendingPage: v })} />
         </Field>
         <Field label="Longest page text to send">
@@ -689,6 +692,9 @@ function AiSettings() {
               <button className="ae-btn subtle" onClick={() => void check(p.id)} disabled={checking[p.id]}>
                 {checking[p.id] ? 'Checking…' : 'Check connection'}
               </button>
+              <span className="text-muted">
+                <NetworkNote baseUrl={p.baseUrl} />
+              </span>
               {statuses[p.id] || checking[p.id] ? (
                 <span className="flex items-center gap-1.5 text-muted">
                   <StatusDot status={statuses[p.id] ?? null} />

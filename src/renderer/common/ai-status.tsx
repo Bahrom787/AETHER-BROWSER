@@ -1,4 +1,5 @@
 /** Connection status pieces shared by the assistant panel and Settings → AI assistant. */
+import { isTailscaleHost, networkOfUrl } from '@shared/network';
 import type { AiConnectionStatus } from '@shared/ai';
 import type { AiProviderKind } from '@shared/settings';
 
@@ -76,4 +77,26 @@ function hostLabel(baseUrl: string): string {
   } catch {
     return baseUrl;
   }
+}
+
+/** Where the server is, and whether Aether's traffic to it is encrypted. */
+export function networkLabel(baseUrl: string): { text: string; warn: boolean } {
+  const network = networkOfUrl(baseUrl);
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    return { text: 'Invalid address', warn: true };
+  }
+  const host = url.hostname;
+  const http = url.protocol === 'http:';
+  if (network === 'this-device') return { text: 'This computer', warn: false };
+  if (network === 'internet') return { text: 'Internet', warn: false };
+  if (isTailscaleHost(host)) return { text: http ? 'Private network (Tailscale, encrypted by Tailscale)' : 'Private network (Tailscale)', warn: false };
+  return http ? { text: 'Private network, not encrypted (use https or a VPN such as Tailscale)', warn: true } : { text: 'Private network', warn: false };
+}
+
+export function NetworkNote({ baseUrl }: { baseUrl: string }) {
+  const { text, warn } = networkLabel(baseUrl);
+  return <span className={warn ? 'text-[var(--ae-warning)]' : undefined}>{text}</span>;
 }

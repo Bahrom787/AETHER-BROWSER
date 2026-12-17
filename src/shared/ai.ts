@@ -1,6 +1,7 @@
 /**
  * Provider metadata shared by the AI settings screens and the main-process adapters.
  */
+import { networkOfUrl } from './network';
 import { aiParamsSchema, aiTimeoutsSchema, type AiProviderConfig, type AiProviderKind } from './settings';
 
 export const AI_PROVIDER_KINDS: { kind: AiProviderKind; name: string; hint: string }[] = [
@@ -35,14 +36,9 @@ export const KEY_REQUIRED: Record<AiProviderKind, boolean> = {
   'openai-compatible': false,
 };
 
-/** Providers that run on this computer: page content sent to them does not leave the device. */
+/** Servers on this computer: page content sent to them does not leave the device. */
 export function isLocalBaseUrl(raw: string): boolean {
-  try {
-    const host = new URL(raw).hostname;
-    return ['localhost', '127.0.0.1', '[::1]'].includes(host) || host.endsWith('.local');
-  } catch {
-    return false;
-  }
+  return networkOfUrl(raw) === 'this-device';
 }
 
 /** Local servers that accept an optional token (LM Studio's "Require authentication", etc.). */

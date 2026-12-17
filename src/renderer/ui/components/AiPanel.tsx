@@ -25,7 +25,8 @@ import { hostOf, isInternalUrl } from '@shared/url';
 import { call, on } from '@common/api';
 import { useCore } from '@common/store';
 import { Empty } from '@common/ui';
-import { StartServerSteps, StatusDot, statusText } from '@common/ai-status';
+import { NetworkNote, StartServerSteps, StatusDot, statusText } from '@common/ai-status';
+import { networkOfUrl } from '@shared/network';
 import { useTargetTab } from '../hooks';
 import { useUi } from '../store';
 
@@ -141,6 +142,10 @@ function ProviderSetup({ onDone, existing }: { onDone: () => void; existing?: Ai
       <label className="flex flex-col gap-1">
         <span className="text-muted text-xs">Server address</span>
         <input className="ae-input" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} spellCheck={false} />
+        <span className="text-[11px] text-muted">
+          <NetworkNote baseUrl={baseUrl} />
+          {kind === 'lmstudio' ? '. For a model on another computer, use its private address, for example https://home-pc.your-tailnet.ts.net/v1. Never open LM Studio’s port to the internet.' : ''}
+        </span>
       </label>
       <label className="flex flex-col gap-1">
         <span className="text-muted text-xs">Model (leave empty to pick from the server’s list)</span>
@@ -449,6 +454,9 @@ export function AiPanel() {
       <div className="flex items-center gap-1.5 px-3 pb-2 text-[11px] text-muted shrink-0" role="status" aria-label="Connection status">
         <StatusDot status={status} />
         <span className="truncate">{statusText(status, checking)}</span>
+        <span className="ml-auto shrink-0 truncate max-w-[50%]" title={provider.baseUrl}>
+          <NetworkNote baseUrl={provider.baseUrl} />
+        </span>
       </div>
       {problem ? (
         <div className="mx-3 mb-2 p-2.5 rounded-[var(--ae-radius-sm)] bg-[var(--ae-raised)] text-[12px] flex flex-col gap-1.5" role="alert">
@@ -522,7 +530,9 @@ export function AiPanel() {
       {consent ? (
         <div className="mx-3 mb-2 p-3 rounded-[var(--ae-radius-sm)] bg-[var(--ae-raised)] text-[12px]" role="alertdialog">
           <div className="mb-2">
-            This sends the text of <b>{tab ? hostOf(tab.url) : 'this page'}</b> to <b>{provider.name}</b> ({hostOf(provider.baseUrl)}). Send it?
+            This sends the text of <b>{tab ? hostOf(tab.url) : 'this page'}</b> to <b>{provider.name}</b> at {hostOf(provider.baseUrl)}
+            {networkOfUrl(provider.baseUrl) === 'private-network' ? ', a computer on your private network' : ', a service on the internet'}. It leaves this computer, so check
+            that your organization allows sending this content there. Send it?
           </div>
           <div className="flex gap-2 justify-end">
             <button className="ae-btn subtle !h-7" onClick={() => setConsent(null)}>
