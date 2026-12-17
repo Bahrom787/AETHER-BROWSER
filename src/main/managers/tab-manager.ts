@@ -493,8 +493,8 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     this.changed();
   }
 
-  reopenClosed(): string | null {
-    const entry = this.model.popClosed();
+  reopenClosed(at = 0): string | null {
+    const entry = this.model.popClosed(at);
     if (!entry) return null;
     const ws = this.model.workspaces.find((w) => w.id === entry.workspaceId);
     const tab = newTabState({

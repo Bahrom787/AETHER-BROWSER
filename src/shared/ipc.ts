@@ -108,7 +108,8 @@ export interface InvokeMap {
   'tab:pin': (tabId: TabId, pinned: boolean) => void;
   'tab:mute': (tabId: TabId, muted: boolean) => void;
   'tab:move': (tabId: TabId, toIndex: number, workspaceId?: string) => void;
-  'tab:reopenClosed': () => TabId | null;
+  'tab:reopenClosed': (at?: number) => TabId | null;
+  'tabs:recentlyClosed': () => { title: string; url: string }[];
   'tab:setGroup': (tabId: TabId, groupId: string | null) => void;
   'tab:zoom': (tabId: TabId, action: 'in' | 'out' | 'reset' | number) => void;
   'tab:find': (tabId: TabId, text: string, options: { forward: boolean; findNext: boolean; matchCase: boolean }) => void;
@@ -338,6 +339,7 @@ export const UI_CHANNELS: readonly InvokeChannel[] = [
   'tab:mute',
   'tab:move',
   'tab:reopenClosed',
+  'tabs:recentlyClosed',
   'tab:setGroup',
   'tab:zoom',
   'tab:find',
@@ -481,6 +483,9 @@ export const INTERNAL_CHANNELS: readonly InvokeChannel[] = [
   'tab:create',
   'tab:navigate',
   'tab:activate',
+  'tab:reopenClosed',
+  'tabs:recentlyClosed',
+  'workspace:activate',
   'workspace:create',
   'workspace:update',
   'spaces:list',
@@ -605,6 +610,9 @@ export const PAGE_ONLY_CHANNELS: Partial<Record<InvokeChannel, readonly string[]
   'chats:folderCreate': ['ai'],
   'chats:folderRename': ['ai'],
   'chats:folderDelete': ['ai'],
+  'tab:reopenClosed': ['newtab'],
+  'tabs:recentlyClosed': ['newtab'],
+  'workspace:activate': ['newtab', 'settings'],
   'spaces:list': ['settings', 'newtab'],
   'spaces:saveTabs': ['settings'],
   'spaces:archive': ['settings'],

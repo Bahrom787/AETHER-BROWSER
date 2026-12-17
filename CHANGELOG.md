@@ -104,6 +104,14 @@ All notable changes to Aether Browser are listed here. The format follows
   that are asleep are not woken or searched); picking a result opens the tab with the words
   highlighted. The palette shows a preview of the selected tab, taken when you last left it;
   previews stay in memory and are dropped when the tab navigates or closes.
+- Themes: eight new presets (Ocean, Graphite, Emerald, Frost, Sunset, Monochrome, Paper, Liquid
+  Crystal) next to the twelve that were there; the gallery in Aether Studio filters by dark,
+  light, both or your own themes and finds a theme by name. A test checks that body text has at
+  least 7:1 contrast on every built-in theme.
+- Start page: four new widgets (Continue: recently closed tabs, which come back with their
+  history, and archived workspaces; Workspaces; AI server, showing the state Aether last saw
+  for the active connection with "Check now"; Local projects from Dev Studio) and a minimal
+  mode with only the search box. The widget layout is kept while minimal mode is on.
 - Database schema v4: a table for saved articles, per profile. The database is copied to
   `aether.db.backup-v3` before the upgrade.
 - Database schema v5: bookmark tags and favorites, and a table for saved tab sets. The database

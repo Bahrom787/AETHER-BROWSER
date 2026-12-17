@@ -7,7 +7,7 @@ import { motion } from 'motion/react';
 import { Copy, Download, GripVertical, Image, LayoutPanelLeft, Palette, RotateCcw, Save, Sparkles, SwatchBook, Trash2, Upload } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { TAB_LAYOUTS, TOOLBAR_ITEMS, type Appearance, type Settings, type ToolbarItem } from '@shared/settings';
-import { BUILT_IN_THEMES, cloneTheme, findTheme, type Theme, type ThemeColors } from '@shared/themes';
+import { BUILT_IN_THEMES, cloneTheme, findTheme, themeKind, type Theme, type ThemeColors, type ThemeKind } from '@shared/themes';
 import { call, platform } from '@common/api';
 import { useCore } from '@common/store';
 import { resolveTheme } from '@common/theme';
@@ -178,9 +178,14 @@ function Themes() {
   const update = useCore((s) => s.updateSettings);
   const replace = useCore((s) => s.replaceSection);
   const [error, setError] = useState<string | null>(null);
+  const [kind, setKind] = useState<ThemeKind | 'all' | 'mine'>('all');
+  const [query, setQuery] = useState('');
   const a = settings.appearance;
   const custom = a.customThemes as Theme[];
   const current = findTheme(a.themeId, custom);
+  const shown = [...BUILT_IN_THEMES, ...custom].filter(
+    (t) => (kind === 'all' || (kind === 'mine' ? !t.builtIn : themeKind(t) === kind)) && t.name.toLowerCase().includes(query.trim().toLowerCase()),
+  );
   const setAppearance = (next: Appearance) => replace('appearance', next).catch((e) => setError(errorText(e)));
   const duplicate = () => {
     const id = `custom-${Math.random().toString(36).slice(2, 8)}`;
@@ -192,15 +197,32 @@ function Themes() {
       {error ? <div className="mb-3 text-sm text-[var(--ae-danger)]">{error}</div> : null}
       <Section
         title="Theme"
-        description="Pick a theme. Duplicate one to make it your own."
+        description="Pick a theme: it applies at once, so you see it on the whole browser. Duplicate one to make it your own."
         actions={
           <button className="ae-btn subtle" onClick={duplicate}>
             <Copy /> Duplicate current
           </button>
         }
       >
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-3 pt-2">
-          {[...BUILT_IN_THEMES, ...custom].map((t) => (
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          {(
+            [
+              ['all', 'All'],
+              ['dark', 'Dark'],
+              ['light', 'Light'],
+              ['both', 'Light & dark'],
+              ['mine', 'Yours'],
+            ] as const
+          ).map(([id, label]) => (
+            <button key={id} className={`ae-btn ${kind === id ? 'primary' : 'subtle'}`} aria-pressed={kind === id} onClick={() => setKind(id)}>
+              {label}
+            </button>
+          ))}
+          <input className="ae-input !w-48 ml-auto" type="search" placeholder="Find a theme" aria-label="Find a theme" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </div>
+        {shown.length === 0 ? <p className="text-sm text-muted pt-3">No theme matches. Duplicate one to make your own.</p> : null}
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-3 pt-2" data-testid="theme-gallery">
+          {shown.map((t) => (
             <ThemeCard key={t.id} theme={t} active={a.themeId === t.id} systemDark={systemDark} onPick={() => void update({ appearance: { themeId: t.id } })} />
           ))}
         </div>

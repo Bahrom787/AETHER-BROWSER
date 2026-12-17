@@ -4,6 +4,10 @@
  */
 import {
   Bookmark,
+  Bot,
+  FolderGit2,
+  History as RestoreIcon,
+  Layers,
   CalendarDays,
   Check,
   Clock3,
@@ -29,7 +33,11 @@ import { findFreeSpot, resolveLayout } from '@shared/dashboard';
 import { WIDGET_TYPES, type Settings, type WidgetLayout, type WidgetType } from '@shared/settings';
 import type { BookmarkNode, HistoryEntry, ProcessMetric } from '@shared/types';
 import { displayUrl, normalizeInput } from '@shared/url';
-import { call } from '@common/api';
+import { modelLabel, type AiConnectionStatus } from '@shared/ai';
+import type { TabSet } from '@shared/types';
+import { StatusDot, statusText } from '@common/ai-status';
+import { NamedIcon } from '@common/Icon';
+import { call, on } from '@common/api';
 import { useCore } from '@common/store';
 import { Favicon } from '@common/ui';
 
@@ -48,6 +56,10 @@ const WIDGET_INFO: Record<WidgetType, { title: string; icon: typeof Clock3; size
   calendar: { title: 'Calendar', icon: CalendarDays, size: [4, 3] },
   pomodoro: { title: 'Pomodoro', icon: Timer, size: [4, 2] },
   system: { title: 'System', icon: Cpu, size: [4, 2] },
+  continue: { title: 'Continue', icon: RestoreIcon, size: [4, 3] },
+  workspaces: { title: 'Workspaces', icon: Layers, size: [4, 3] },
+  ai: { title: 'AI server', icon: Bot, size: [4, 2] },
+  projects: { title: 'Local projects', icon: FolderGit2, size: [4, 3] },
 };
 
 type Dashboard = Settings['dashboard'];
@@ -382,6 +394,140 @@ function SystemWidget() {
   );
 }
 
+/** Recently closed tabs (they come back with their history) and archived workspaces. */
+function ContinueWidget() {
+  const [closed, setClosed] = useState<{ title: string; url: string }[]>([]);
+  const [archived, setArchived] = useState<TabSet[]>([]);
+  const tabCount = useCore((s) => s.snapshot?.tabs.length ?? 0);
+  useEffect(() => {
+    void call('tabs:recentlyClosed').then(setClosed);
+    void call('spaces:list', '').then((sets) => setArchived(sets.filter((s) => s.archived).slice(0, 3)));
+  }, [tabCount]);
+  if (!closed.length && !archived.length) return <div className="text-sm text-muted">Tabs you close and workspaces you archive show here, so you can pick up where you left off.</div>;
+  return (
+    <div className="h-full flex flex-col gap-1 overflow-y-auto text-sm" data-testid="continue-widget">
+      {closed.slice(0, 6).map((c, i) => (
+        <button key={`${c.url}-${i}`} className="flex items-center gap-2 text-left px-1.5 py-1 rounded hover:bg-[var(--ae-raised)]" title={c.url} onClick={() => void call('tab:reopenClosed', i)}>
+          <Favicon url={faviconOf(c.url)} />
+          <span className="truncate-1 flex-1">{c.title || displayUrl(c.url)}</span>
+        </button>
+      ))}
+      {archived.map((s) => (
+        <button key={s.id} className="flex items-center gap-2 text-left px-1.5 py-1 rounded hover:bg-[var(--ae-raised)]" onClick={() => void call('spaces:restore', s.id)}>
+          <span style={{ color: s.color }}>
+            <NamedIcon name={s.icon} size={14} />
+          </span>
+          <span className="truncate-1 flex-1">{s.name}</span>
+          <span className="text-xs text-muted">{s.tabs.length} tabs</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function WorkspacesWidget() {
+  const snapshot = useCore((s) => s.snapshot);
+  if (!snapshot) return null;
+  return (
+    <div className="h-full flex flex-col gap-1 overflow-y-auto text-sm">
+      {[...snapshot.workspaces]
+        .sort((a, b) => a.order - b.order)
+        .map((w) => {
+          const count = snapshot.tabs.filter((t) => t.workspaceId === w.id).length;
+          const active = w.id === snapshot.activeWorkspaceId;
+          return (
+            <button
+              key={w.id}
+              className={`flex items-center gap-2 text-left px-1.5 py-1 rounded hover:bg-[var(--ae-raised)] ${active ? 'bg-[var(--ae-raised)]' : ''}`}
+              aria-current={active ? 'true' : undefined}
+              onClick={() => void call('workspace:activate', w.id)}
+            >
+              <span style={{ color: w.color }}>
+                <NamedIcon name={w.icon} size={14} />
+              </span>
+              <span className="truncate-1 flex-1">{w.name}</span>
+              <span className="text-xs text-muted">{count} tabs</span>
+            </button>
+          );
+        })}
+      <button className="text-left text-xs text-muted px-1.5 py-1 hover:underline" onClick={() => open('aether://settings/#workspaces')}>
+        Manage workspaces and saved sets
+      </button>
+    </div>
+  );
+}
+
+/** The state Aether last saw for the active AI connection; "Check now" asks the server again. */
+function AiWidget() {
+  const providers = useCore((s) => s.settings?.ai.providers ?? []);
+  const activeId = useCore((s) => s.settings?.ai.activeProviderId ?? null);
+  const provider = providers.find((p) => p.id === activeId) ?? providers[0] ?? null;
+  const [status, setStatus] = useState<AiConnectionStatus | null>(null);
+  const [checking, setChecking] = useState(false);
+  const providerId = provider?.id ?? null;
+  useEffect(() => {
+    if (!providerId) return;
+    void call('ai:status', providerId).then(setStatus);
+    return on('ai:status', (s) => s.providerId === providerId && setStatus(s));
+  }, [providerId]);
+  if (!provider) {
+    return (
+      <div className="text-sm text-muted">
+        No AI connection yet.{' '}
+        <button className="underline" onClick={() => open('aether://settings/#ai')}>
+          Set one up
+        </button>
+      </div>
+    );
+  }
+  const model = status?.state === 'online' ? status.models.find((m) => m.loaded) ?? status.models[0] : undefined;
+  return (
+    <div className="h-full flex flex-col justify-between text-sm" data-testid="ai-widget">
+      <div className="min-w-0">
+        <div className="flex items-center gap-2">
+          <StatusDot status={status} />
+          <span className="font-medium truncate-1">{provider.name}</span>
+        </div>
+        <div className="text-xs text-muted truncate-1 mt-0.5">{statusText(status, checking)}</div>
+        {model ? <div className="text-xs truncate-1 mt-0.5">{modelLabel(model)}</div> : null}
+      </div>
+      <div className="flex gap-1.5">
+        <button className="ae-btn subtle !h-7 text-xs" onClick={() => open('aether://ai/')}>
+          Open AI chat
+        </button>
+        <button
+          className="ae-btn subtle !h-7 text-xs"
+          disabled={checking}
+          onClick={() => {
+            setChecking(true);
+            void call('ai:check', provider.id)
+              .then(setStatus)
+              .catch(() => undefined)
+              .finally(() => setChecking(false));
+          }}
+        >
+          {checking ? 'Checking…' : 'Check now'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ProjectsWidget() {
+  const projects = useCore((s) => s.settings?.developer.projects ?? []);
+  if (!projects.length) return <div className="text-sm text-muted">Add your local dev servers in Dev Studio, on the Local tab, and they show here.</div>;
+  return (
+    <div className="h-full flex flex-col gap-1 overflow-y-auto text-sm">
+      {projects.map((p) => (
+        <button key={p.id} className="flex flex-col text-left px-1.5 py-1 rounded hover:bg-[var(--ae-raised)]" onClick={() => open(p.url)}>
+          <span className="truncate-1">{p.name}</span>
+          <span className="text-xs text-muted truncate-1">{p.url}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /* ---------- grid ---------- */
 
 function WidgetBody({ type, dashboard, save, editing }: { type: WidgetType; dashboard: Dashboard; save: (d: Dashboard) => void; editing: boolean }) {
@@ -408,6 +554,14 @@ function WidgetBody({ type, dashboard, save, editing }: { type: WidgetType; dash
       return <PomodoroWidget dashboard={dashboard} />;
     case 'system':
       return <SystemWidget />;
+    case 'continue':
+      return <ContinueWidget />;
+    case 'workspaces':
+      return <WorkspacesWidget />;
+    case 'ai':
+      return <AiWidget />;
+    case 'projects':
+      return <ProjectsWidget />;
   }
 }
 
@@ -521,6 +675,9 @@ function CustomizePanel({ dashboard, save, onClose }: { dashboard: Dashboard; sa
           <X size={15} />
         </button>
       </div>
+      <label className="flex items-center gap-2 text-xs">
+        <input type="checkbox" checked={dashboard.minimal} onChange={(e) => save({ ...dashboard, minimal: e.target.checked })} /> Minimal: only the search box, no widgets
+      </label>
       <label className="flex flex-col gap-1">
         <span className="text-xs text-muted">Your name for the greeting</span>
         <input className="ae-input !h-8" value={dashboard.greetingName} maxLength={60} onChange={(e) => save({ ...dashboard, greetingName: e.target.value })} />
@@ -583,8 +740,16 @@ export default function NewTab() {
   return (
     <div className="min-h-screen px-[clamp(16px,5vw,72px)] py-10">
       <div className="max-w-[1280px] mx-auto">
-        <Grid dashboard={dashboard} save={saveMemo} editing={editing} />
-        {dashboard.widgets.length === 0 ? (
+        {dashboard.minimal && !editing ? (
+          <div className="max-w-[720px] mx-auto pt-[22vh]" data-testid="newtab-minimal">
+            <section className="glass liquid rim rounded-[calc(var(--ae-radius)+6px)] p-2" aria-label="Search">
+              <SearchWidget />
+            </section>
+          </div>
+        ) : (
+          <Grid dashboard={dashboard} save={saveMemo} editing={editing} />
+        )}
+        {dashboard.widgets.length === 0 && !dashboard.minimal ? (
           <div className="text-center text-muted py-24">
             Your dashboard is empty. Use <b>Customize</b> to add widgets.
           </div>

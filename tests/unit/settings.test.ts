@@ -36,9 +36,32 @@ describe('settings', () => {
 });
 
 describe('themes', () => {
-  it('ship 12 built-in themes with unique ids', () => {
-    expect(BUILT_IN_THEMES).toHaveLength(12);
-    expect(new Set(BUILT_IN_THEMES.map((t) => t.id)).size).toBe(12);
+  it('ship 20 built-in themes with unique ids, keeping the original twelve', () => {
+    expect(BUILT_IN_THEMES).toHaveLength(20);
+    expect(new Set(BUILT_IN_THEMES.map((t) => t.id)).size).toBe(20);
+    const ids = BUILT_IN_THEMES.map((t) => t.id);
+    for (const id of ['liquid-glass', 'midnight-black', 'pure-white', 'aurora', 'cyberpunk', 'oled-black', 'macos', 'windows-fluent', 'tokyo-night', 'nord', 'minimal', 'system']) expect(ids).toContain(id);
+    for (const id of ['ocean', 'graphite', 'emerald', 'frost', 'sunset', 'monochrome', 'paper', 'liquid-crystal']) expect(ids).toContain(id);
+  });
+  // Body text meets WCAG AAA (7:1) on the base; accent buttons meet the 3:1 for UI components.
+  it('keep text readable on the base colour and on the accent', () => {
+    const lum = (hex: string) => {
+      const n = hex.replace('#', '');
+      const [r, g, b] = [0, 2, 4].map((i) => parseInt(n.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    const contrast = (a: string, b: string) => {
+      const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+      return (x! + 0.05) / (y! + 0.05);
+    };
+    const hex = /^#[0-9a-f]{6}$/i;
+    for (const t of BUILT_IN_THEMES) {
+      for (const side of t.scheme === 'system' ? (['dark', 'light'] as const) : ([t.scheme] as const)) {
+        const c = t[side];
+        if (hex.test(c.text) && hex.test(c.base)) expect(contrast(c.text, c.base), `${t.id} ${side} text`).toBeGreaterThanOrEqual(7);
+        if (hex.test(c.accentText) && hex.test(c.accent)) expect(contrast(c.accentText, c.accent), `${t.id} ${side} accent`).toBeGreaterThanOrEqual(3);
+      }
+    }
   });
   it('fall back to the default theme', () => {
     expect(findTheme('missing').id).toBe('liquid-glass');

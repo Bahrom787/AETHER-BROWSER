@@ -70,6 +70,10 @@ export const WIDGET_TYPES = [
   'calendar',
   'pomodoro',
   'system',
+  'continue',
+  'workspaces',
+  'ai',
+  'projects',
 ] as const;
 export type WidgetType = (typeof WIDGET_TYPES)[number];
 
@@ -171,6 +175,8 @@ const dashboardSchema = z
       .max(200)
       .default([]),
     showWallpaper: z.boolean().default(true),
+    /** Minimal new tab: only the search box, no widgets (the layout is kept for later). */
+    minimal: z.boolean().default(false),
     pomodoro: z
       .object({ focusMinutes: z.number().int().min(1).max(120).default(25), breakMinutes: z.number().int().min(1).max(60).default(5) })
       .default({ focusMinutes: 25, breakMinutes: 5 }),

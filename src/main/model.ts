@@ -222,13 +222,18 @@ export class BrowserModel {
     return this.activeTabs[tab.workspaceId] ?? null;
   }
 
-  popClosed(): ClosedTab | undefined {
-    // Skip entries whose workspace no longer exists.
-    while (this.closed.length) {
-      const entry = this.closed.pop() as ClosedTab;
-      if (this.workspaces.some((w) => w.id === entry.workspaceId)) return entry;
-    }
-    return undefined;
+  /** Closed tabs that can still come back (their workspace exists), most recent first. */
+  reopenable(): ClosedTab[] {
+    return this.closed.filter((c) => this.workspaces.some((w) => w.id === c.workspaceId)).reverse();
+  }
+
+  /** Takes the `at`-th most recent reopenable closed tab (0 = the last one closed). */
+  popClosed(at = 0): ClosedTab | undefined {
+    // Entries whose workspace no longer exists are dropped on the way.
+    this.closed = this.closed.filter((c) => this.workspaces.some((w) => w.id === c.workspaceId));
+    const index = this.closed.length - 1 - at;
+    if (index < 0 || index >= this.closed.length) return undefined;
+    return this.closed.splice(index, 1)[0];
   }
 
   /** Moves a tab to a position within the visible list of its (target) workspace. */

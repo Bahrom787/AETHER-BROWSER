@@ -779,7 +779,13 @@ export class AetherController {
     router.handle('tab:move', (_s, id, toIndex, workspaceId) => {
       this.tabs.move(tab(id), num(toIndex, 0, 100_000), workspaceId === undefined ? undefined : str(workspaceId, 64));
     });
-    router.handle('tab:reopenClosed', () => this.tabs.reopenClosed());
+    router.handle('tab:reopenClosed', (_s, at) => this.tabs.reopenClosed(at === undefined ? 0 : num(at, 0, 100)));
+    router.handle('tabs:recentlyClosed', () =>
+      this.model
+        .reopenable()
+        .slice(0, 10)
+        .map((c) => ({ title: c.title.slice(0, 300), url: c.url })),
+    );
     router.handle('tab:setGroup', (_s, id, groupId) => {
       this.model.setGroup(tab(id), groupId === null ? null : str(groupId, 64));
       this.scheduleState();
