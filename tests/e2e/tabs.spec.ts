@@ -140,3 +140,28 @@ test('a crashed tab reloads into a working page that keeps its history', async (
   expect(history.entries.map((e) => e.url)).toEqual([first, second]);
   await call('tab:close', id);
 });
+
+test('the palette searches the text of open tabs on request and shows a preview of the tab', async () => {
+  const a = await call<string>('tab:create', { url: `${base}/quarterlyreport`, activate: true });
+  const b = await call<string>('tab:create', { url: `${base}/other`, activate: true });
+  await expect.poll(async () => (await tabState(a))?.loading, { timeout: 15_000 }).toBe(false);
+  await expect.poll(async () => (await tabState(b))?.loading, { timeout: 15_000 }).toBe(false);
+  await call('command:run', 'palette.open');
+  const input = ctx.ui.getByLabel('Command palette search');
+  await input.fill('quarterlyreport');
+  // Titles match by name; the text search runs only when asked.
+  const searchItem = ctx.ui.getByRole('option', { name: /Search the text of open tabs for “quarterlyreport”/ });
+  await expect(searchItem).toBeVisible();
+  await expect(ctx.ui.getByRole('option', { name: /1 match/ })).toHaveCount(0);
+  await searchItem.click();
+  await expect(input).toBeVisible();
+  const hit = ctx.ui.getByRole('option', { name: /1 match · quarterlyreport/ });
+  await expect(hit).toBeVisible();
+  // The hovered result shows a preview card of its tab.
+  await hit.hover();
+  await expect(ctx.ui.getByTestId('tab-preview')).toContainText('quarterlyreport');
+  await hit.click();
+  await expect(input).toBeHidden();
+  await expect.poll(async () => (await call<{ activeTabs: Record<string, string>; activeWorkspaceId: string }>('state:get')).activeTabs[(await call<{ activeWorkspaceId: string }>('state:get')).activeWorkspaceId]).toBe(a);
+  await expect(ctx.ui.getByLabel('Find in page')).toHaveValue('quarterlyreport');
+});

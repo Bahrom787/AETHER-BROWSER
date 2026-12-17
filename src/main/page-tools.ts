@@ -371,6 +371,25 @@ export class PageTools {
     return image.isEmpty() ? null : image.toDataURL();
   }
 
+  /**
+   * A small JPEG of the visible part of a tab, for the hover preview. Kept in memory only.
+   * Chromium may return an empty image for a page that is not on screen; that gives null.
+   */
+  async thumbnail(tabId: string): Promise<string | null> {
+    const wc = this.wc(tabId);
+    const image = await wc.capturePage();
+    if (image.isEmpty()) return null;
+    return image.resize({ width: 320, quality: 'good' }).toJPEG(70).toString('base64');
+  }
+
+  /** The text of a page for "search the text of open tabs"; web pages only. */
+  async searchableText(tabId: string, maxChars: number): Promise<string> {
+    const wc = this.wc(tabId);
+    if (!/^https?:/.test(wc.getURL())) return '';
+    const text = await runIsolated<string>(wc, `(document.body ? document.body.innerText : '').slice(0, ${Math.floor(maxChars)})`);
+    return typeof text === 'string' ? text : '';
+  }
+
   async screenshot(tabId: string, fullPage: boolean): Promise<{ path: string; dataUrl: string } | null> {
     const wc = this.wc(tabId);
     let png: Buffer;

@@ -13,6 +13,8 @@ interface UiState {
   paletteQuery: string;
   sidePanel: SidePanel;
   findOpen: boolean;
+  /** Text the find bar starts with (set when a text search in open tabs picks a page). */
+  findText: string;
   revealed: boolean;
   addressFocus: number;
   sidebarCollapsed: boolean;
@@ -36,6 +38,7 @@ export const useUi = create<UiState>((set, get) => ({
   paletteQuery: '',
   sidePanel: null,
   findOpen: false,
+  findText: '',
   revealed: false,
   addressFocus: 0,
   sidebarCollapsed: false,

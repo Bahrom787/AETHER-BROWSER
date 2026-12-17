@@ -2,7 +2,7 @@
  * Command palette (Ctrl/Cmd+K): fuzzy search over commands, open tabs, workspaces, interface
  * modes, themes, bookmarks and history. Typing a URL or a search opens it directly.
  */
-import { AppWindow, Bookmark, Command, Globe, History, Layers, Monitor, Palette, Search } from 'lucide-react';
+import { AppWindow, Bookmark, Command, FileSearch, Globe, History, Layers, Loader2, Monitor, Palette, Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { motion } from 'motion/react';
 import { COMMANDS, formatAccelerator, type CommandId } from '@shared/commands';
@@ -10,6 +10,7 @@ import { UI_MODES, type UiMode } from '@shared/fullscreen';
 import { fuzzyMatch } from '@shared/fuzzy';
 import { effectiveKeybindings } from '@shared/settings';
 import { BUILT_IN_THEMES } from '@shared/themes';
+import type { TabTextMatch } from '@shared/tab-search';
 import type { BookmarkNode, HistoryEntry } from '@shared/types';
 import { displayUrl } from '@shared/url';
 import { call, platform } from '@common/api';
@@ -27,6 +28,8 @@ interface PaletteItem {
   icon: ReactNode;
   shortcut?: string;
   score: number;
+  /** Keep the palette open after running (the item fills in more results). */
+  keepOpen?: boolean;
   run: () => void | Promise<void>;
 }
 
@@ -49,6 +52,9 @@ export function CommandPalette() {
   const [selected, setSelected] = useState(0);
   const [bookmarks, setBookmarks] = useState<BookmarkNode[]>([]);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
+  /** Results of "search the text of open tabs", for the query they were made for. */
+  const [textHits, setTextHits] = useState<{ query: string; hits: TabTextMatch[] | null } | null>(null);
+  const [preview, setPreview] = useState<{ tabId: string; image: string | null } | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   useOverlay(open);
@@ -59,6 +65,8 @@ export function CommandPalette() {
     if (!open) return;
     setQuery(initialQuery);
     setSelected(0);
+    setTextHits(null);
+    setPreview(null);
     void call('bookmarks:list').then(setBookmarks);
     requestAnimationFrame(() => inputRef.current?.focus());
   }, [open, initialQuery]);
@@ -215,8 +223,27 @@ export function CommandPalette() {
         });
       }
     }
+    const textQuery = text.trim();
+    if (textHits && textHits.query === textQuery && textHits.hits) {
+      for (const hit of textHits.hits) {
+        out.push({
+          key: `text:${hit.tabId}`,
+          group: 'Text in open tabs',
+          title: hit.title || displayUrl(hit.url),
+          subtitle: `${hit.count >= 99 ? '99+' : hit.count} ${hit.count === 1 ? 'match' : 'matches'} · ${hit.before}${hit.match}${hit.after}`,
+          icon: <FileSearch size={16} />,
+          score: hit.count,
+          run: async () => {
+            const tab = snapshot.tabs.find((t) => t.id === hit.tabId);
+            if (tab && tab.workspaceId !== snapshot.activeWorkspaceId) await call('workspace:activate', tab.workspaceId);
+            await call('tab:activate', hit.tabId);
+            useUi.getState().set({ findText: textQuery, findOpen: true });
+          },
+        });
+      }
+    }
     // Rank by score inside each group, groups in a fixed order, and cap the list.
-    const order = ['Open tabs', 'Commands', 'Interface mode', 'Workspaces', 'Themes', 'Bookmarks', 'History'];
+    const order = ['Open tabs', 'Text in open tabs', 'Commands', 'Interface mode', 'Workspaces', 'Themes', 'Bookmarks', 'History'];
     out.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group) || b.score - a.score);
     const perGroup = new Map<string, number>();
     const limited = out.filter((item) => {
@@ -235,8 +262,55 @@ export function CommandPalette() {
         run: () => call('tab:create', { url: text, activate: true }).then(() => undefined),
       });
     }
+    if (textQuery.length >= 2 && (scope === null || scope === 'tab')) {
+      const searching = textHits?.query === textQuery && textHits.hits === null;
+      const done = textHits?.query === textQuery && textHits.hits !== null;
+      limited.push({
+        key: 'text-search',
+        group: 'Search',
+        title: searching ? `Searching the text of open tabs for “${textQuery}”…` : done ? `Search the text of open tabs again for “${textQuery}”` : `Search the text of open tabs for “${textQuery}”`,
+        subtitle: done && textHits?.hits?.length === 0 ? 'No open tab has this text. Sleeping tabs are not searched.' : 'Reads the pages that are open now. Sleeping tabs are not searched.',
+        icon: searching ? <Loader2 size={16} className="ae-spin" /> : <FileSearch size={16} />,
+        score: 0,
+        keepOpen: true,
+        run: async () => {
+          setTextHits({ query: textQuery, hits: null });
+          const hits = await call('tabs:searchText', textQuery).catch(() => []);
+          setTextHits((current) => (current?.query === textQuery ? { query: textQuery, hits } : current));
+        },
+      });
+    }
     return limited;
-  }, [snapshot, settings, query, bookmarks, history]);
+  }, [snapshot, settings, query, bookmarks, history, textHits]);
+
+  // When text results arrive, select the first one so Enter opens it.
+  useEffect(() => {
+    if (!textHits?.hits?.length) return;
+    const first = items.findIndex((i) => i.key.startsWith('text:'));
+    if (first >= 0) setSelected(first);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [textHits]);
+
+  // A picture of the tab under the cursor or keyboard selection.
+  const selectedKey = items[selected]?.key ?? '';
+  useEffect(() => {
+    const tabId = selectedKey.startsWith('tab:') ? selectedKey.slice(4) : selectedKey.startsWith('text:') ? selectedKey.slice(5) : null;
+    if (!open || !tabId) {
+      setPreview(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void call('tab:preview', tabId)
+        .catch(() => null)
+        .then((image) => !cancelled && setPreview({ tabId, image }));
+    }, 120);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, selectedKey]);
+  const previewTab = preview ? snapshot?.tabs.find((t) => t.id === preview.tabId) : undefined;
 
   useEffect(() => setSelected(0), [query]);
   useEffect(() => {
@@ -247,7 +321,7 @@ export function CommandPalette() {
 
   const run = (item: PaletteItem | undefined) => {
     if (!item) return;
-    close();
+    if (!item.keepOpen) close();
     void item.run();
   };
 
@@ -321,6 +395,24 @@ export function CommandPalette() {
             );
           })}
         </div>
+        {previewTab ? (
+          <div className="flex items-center gap-3 px-3 py-2 border-t border-[var(--ae-border)]" data-testid="tab-preview">
+            {preview?.image ? (
+              <img src={preview.image} alt={`Preview of ${previewTab.title}`} className="w-40 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border)]" />
+            ) : (
+              <div className="w-40 h-24 flex items-center justify-center rounded-[var(--ae-radius-sm)] border border-dashed border-[var(--ae-border)] text-[11px] text-muted text-center px-2">
+                {previewTab.sleeping ? 'Sleeping: the page loads when you open it' : 'No picture yet'}
+              </div>
+            )}
+            <div className="min-w-0 text-[12px]">
+              <div className="truncate-1 font-medium">{previewTab.title || displayUrl(previewTab.url)}</div>
+              <div className="truncate-1 text-muted">{displayUrl(previewTab.url)}</div>
+              <div className="text-muted">
+                {[previewTab.pinned ? 'Pinned' : '', previewTab.audible ? 'Playing sound' : '', previewTab.muted ? 'Muted' : '', previewTab.sleeping ? 'Sleeping' : ''].filter(Boolean).join(' · ')}
+              </div>
+            </div>
+          </div>
+        ) : null}
       </motion.div>
     </div>
   );

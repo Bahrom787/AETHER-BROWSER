@@ -99,9 +99,17 @@ export function BookmarksBar() {
 }
 
 export function FindBar({ tab }: { tab: TabState }) {
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => useUi.getState().findText);
   const [matchCase, setMatchCase] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    // Opened from "search the text of open tabs": highlight the words straight away.
+    const initial = useUi.getState().findText;
+    if (initial) {
+      useUi.getState().set({ findText: '' });
+      void call('tab:find', tab.id, initial, { forward: true, findNext: false, matchCase: false });
+    }
+  }, [tab.id]);
   const close = () => {
     void call('tab:stopFind', tab.id);
     useUi.getState().set({ findOpen: false });

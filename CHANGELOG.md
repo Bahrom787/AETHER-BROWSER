@@ -100,6 +100,10 @@ All notable changes to Aether Browser are listed here. The format follows
   the profile it was saved from (only its first tab loads, the rest wait asleep); export all
   spaces and saved sets to a JSON file and import them back as saved sets. Only addresses,
   titles and pins are kept: cookies and logins stay in the profile's own session.
+- Tabs: the command palette can search the text of the open tabs when you ask for it (pages
+  that are asleep are not woken or searched); picking a result opens the tab with the words
+  highlighted. The palette shows a preview of the selected tab, taken when you last left it;
+  previews stay in memory and are dropped when the tab navigates or closes.
 - Database schema v4: a table for saved articles, per profile. The database is copied to
   `aether.db.backup-v3` before the upgrade.
 - Database schema v5: bookmark tags and favorites, and a table for saved tab sets. The database

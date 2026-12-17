@@ -9,6 +9,7 @@ import type { CommandId } from './commands';
 import type { UiMode } from './fullscreen';
 import type { ReaderArticle, ReaderArticleSummary } from './reader';
 import type { Settings, SettingsPatch } from './settings';
+import type { TabTextMatch } from './tab-search';
 import type {
   A11yIssue,
   BookmarkNode,
@@ -244,6 +245,8 @@ export interface InvokeMap {
 
   /** Tabs with audio or video in this session, with what is playing. */
   'media:list': () => MediaInfo[];
+  'tab:preview': (tabId: TabId) => string | null;
+  'tabs:searchText': (query: string) => TabTextMatch[];
   /** Plays, pauses, seeks, sets volume or toggles picture-in-picture on the tab's main player. */
   'media:control': (tabId: TabId, action: MediaAction, value?: number) => void;
 
@@ -434,6 +437,8 @@ export const UI_CHANNELS: readonly InvokeChannel[] = [
   'dev:multiView',
   'reader:open',
   'media:list',
+  'tab:preview',
+  'tabs:searchText',
   'media:control',
   'perf:metrics',
   'ext:list',

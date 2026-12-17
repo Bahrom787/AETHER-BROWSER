@@ -42,6 +42,7 @@ import { installProtocol, wallpaperDir } from './protocol';
 import { debugLog } from './paths';
 import { TabSetStore } from './tab-set-store';
 import { parseSpacesExport } from '@shared/spaces';
+import { TAB_TEXT_LIMITS, findInText } from '@shared/tab-search';
 import { ReaderManager } from './reader-manager';
 
 const SESSION_KEY = 'session';
@@ -123,6 +124,8 @@ export class AetherController {
   readonly chats: ChatStore;
   readonly reader: ReaderManager;
   readonly tabSets: TabSetStore;
+  /** Hover previews of tabs, in memory only; dropped when the tab closes. */
+  private readonly previews = new Map<string, { data: string; at: number }>();
   readonly tools: PageTools;
   window: BrowserWindow | null = null;
   private stateTimer: NodeJS.Timeout | null = null;
@@ -231,7 +234,18 @@ export class AetherController {
     this.tabs.on('navigated', (tabId, url) => {
       if (this.model.activeTab()?.id === tabId) this.fullscreen.applySiteMode(url);
     });
-    this.tabs.on('closed', (tabId) => this.permissions.cancelForTab(tabId));
+    this.tabs.on('closed', (tabId) => {
+      this.permissions.cancelForTab(tabId);
+      this.previews.delete(tabId);
+    });
+    this.tabs.on('navigated', (tabId) => this.previews.delete(tabId));
+    // The page is still on screen at this moment, so the picture is not empty.
+    this.tabs.on('hiding', (tabId) => {
+      void this.tools
+        .thumbnail(tabId)
+        .then((data) => data && this.previews.set(tabId, { data, at: Date.now() }))
+        .catch(() => undefined);
+    });
     this.settings.on('change', (next, prev) => {
       this.broadcaster.toAll('settings', next);
       if (this.window && next.appearance.nativeMaterial !== prev.appearance.nativeMaterial) applyNativeMaterial(this.window, next);
@@ -1234,6 +1248,34 @@ export class AetherController {
       return { contentType: result.contentType, text: result.text };
     });
 
+    router.handle('tab:preview', async (_s, id) => {
+      const tabId = tab(id);
+      const t = this.model.getTab(tabId);
+      if (!t || t.sleeping || t.crashed) return null;
+      const cached = this.previews.get(tabId);
+      if (cached && Date.now() - cached.at < 5_000) return `data:image/jpeg;base64,${cached.data}`;
+      const fresh = await this.tools.thumbnail(tabId).catch(() => null);
+      if (fresh) this.previews.set(tabId, { data: fresh, at: Date.now() });
+      const data = fresh ?? cached?.data;
+      return data ? `data:image/jpeg;base64,${data}` : null;
+    });
+    router.handle('tabs:searchText', async (_s, query) => {
+      const q = str(query, 200).trim();
+      if (q.length < 2) return [];
+      // Only pages that are awake: waking sleeping tabs just to search them would load them all.
+      const candidates = this.model.tabs.filter((t) => !t.sleeping && !t.crashed && /^https?:/.test(t.url) && this.tabs.views.has(t.id)).slice(0, TAB_TEXT_LIMITS.tabs);
+      const results = await Promise.all(
+        candidates.map(async (t) => {
+          const text = await Promise.race([
+            this.tools.searchableText(t.id, TAB_TEXT_LIMITS.chars).catch(() => ''),
+            new Promise<string>((resolve) => setTimeout(() => resolve(''), 2_000)),
+          ]);
+          const hit = findInText(text, q);
+          return hit ? { ...hit, tabId: t.id, title: t.title.slice(0, 300), url: t.url } : null;
+        }),
+      );
+      return results.filter((r): r is NonNullable<typeof r> => r !== null).sort((a, b) => b.count - a.count);
+    });
     router.handle('media:list', async () => {
       const candidates = this.model.tabs.filter((t) => t.mediaAt !== null && !t.sleeping && !t.crashed).sort((a, b) => (b.mediaAt ?? 0) - (a.mediaAt ?? 0));
       const list = await Promise.all(

@@ -20,6 +20,8 @@ export interface TabManagerEvents {
   'html-fullscreen': [tabId: string, value: boolean];
   navigated: [tabId: string, url: string];
   closed: [tabId: string];
+  /** The tab is about to stop being the visible one (used to keep its preview fresh). */
+  hiding: [tabId: string];
   placed: [tabId: string, bounds: Rect];
 }
 
@@ -165,6 +167,8 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
   }
 
   activate(tabId: string): void {
+    const previous = this.model.activeTab();
+    if (previous && previous.id !== tabId) this.emit('hiding', previous.id);
     const tab = this.model.activate(tabId);
     if (!tab) return;
     this.ensureView(tab);
