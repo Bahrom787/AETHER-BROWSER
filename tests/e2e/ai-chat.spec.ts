@@ -174,3 +174,27 @@ test('attached page text is shown, cleaned of card numbers and flagged before it
   expect(sent).toContain('[card number removed]');
   expect(sent).toContain('<<<BEGIN UNTRUSTED WEB PAGE>>>');
 });
+
+test('page menu actions attach the page or the selection and wait for the user to send', async () => {
+  const state = await call<{ tabs: { id: string; url: string }[] }>('state:get');
+  const tabId = state.tabs.find((t) => t.url === pageUrl)!.id;
+  await ctx.ui.getByRole('button', { name: 'New chat' }).click();
+  const before = received.length;
+  const send = (action: string, text: string) =>
+    ctx.app.evaluate(({ BrowserWindow }, payload) => {
+      BrowserWindow.getAllWindows()[0]!.webContents.send('aether-event:context:action', payload);
+    }, { kind: 'ai', action, text, tabId });
+
+  await send('page-summarize', '');
+  const box = ctx.ui.getByRole('textbox', { name: 'Message' });
+  await expect(box).toHaveValue('Summarize this article.');
+  await expect(ctx.ui.getByRole('combobox', { name: 'Mode', exact: true })).toHaveValue('summarize');
+  await expect(ctx.ui.getByTestId('context-preview')).toContainText('Card page');
+
+  await send('translate-uz', 'Hello there');
+  await expect(box).toHaveValue('Translate the selected text into Uzbek.');
+  await expect(ctx.ui.getByTestId('context-preview').filter({ hasText: 'Selected text from 127.0.0.1' })).toContainText('Hello there');
+  // Nothing went to the model until the user sends.
+  await ctx.ui.waitForTimeout(500);
+  expect(received.length).toBe(before);
+});

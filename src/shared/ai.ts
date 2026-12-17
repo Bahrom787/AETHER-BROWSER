@@ -92,6 +92,8 @@ export interface AiConnectionStatus {
   state: AiConnectionState;
   baseUrl: string;
   checkedAt: number;
+  /** When this server last answered with models, also from earlier sessions. */
+  lastOnlineAt?: number;
   latencyMs?: number;
   models: AiModelInfo[];
   code?: AiErrorCode;
@@ -223,3 +225,8 @@ export const AI_CONNECTION_TEMPLATES: readonly AiConnectionTemplate[] = [
   { id: 'gemini', name: 'Google Gemini', kind: 'gemini', baseUrl: DEFAULT_BASE_URLS.gemini, hint: 'Hosted, paid by your Gemini key.' },
   { id: 'custom', name: 'Custom', kind: 'openai-compatible', baseUrl: '', placeholder: 'http://192.168.1.20:8000/v1', hint: 'Any server with an OpenAI-compatible chat API.' },
 ];
+
+/** Hosted services billed by the user's key. Aether never switches to one by itself. */
+export function isPaidService(provider: Pick<AiProviderConfig, 'kind'>): boolean {
+  return provider.kind === 'openai' || provider.kind === 'anthropic' || provider.kind === 'gemini' || provider.kind === 'openrouter';
+}

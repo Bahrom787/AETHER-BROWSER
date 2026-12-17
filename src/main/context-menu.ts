@@ -2,6 +2,7 @@
  * Native context menus for web pages and for tabs in the tab strip.
  */
 import { type BrowserWindow, clipboard, Menu, type MenuItemConstructorOptions, type WebContents } from 'electron';
+import { AI_ACTIONS, type AiAction } from '@shared/ai-actions';
 import { buildSearchUrl, SEARCH_ENGINES } from '@shared/url';
 import type { Broadcaster } from './broadcaster';
 import type { SettingsManager } from './managers/settings-manager';
@@ -25,6 +26,11 @@ function truncate(text: string, max = 28): string {
 export function buildPageMenu(deps: ContextMenuDeps, tabId: string, wc: WebContents, params: Electron.ContextMenuParams): MenuItemConstructorOptions[] {
   const { tabs, settings, broadcaster } = deps;
   const items: MenuItemConstructorOptions[] = [];
+  // Opens the assistant with a prompt and the selection or page attached; nothing is sent until the user does.
+  const aiMenu = (actions: AiAction[], text: string): MenuItemConstructorOptions => ({
+    label: 'AETHER Intelligence',
+    submenu: actions.map((a) => ({ label: a.label, click: () => broadcaster.toUi('context:action', { kind: 'ai', action: a.id, text, tabId }) })),
+  });
   const sep = (): void => {
     if (items.length && items[items.length - 1]?.type !== 'separator') items.push({ type: 'separator' });
   };
@@ -86,9 +92,7 @@ export function buildPageMenu(deps: ContextMenuDeps, tabId: string, wc: WebConte
       { label: 'Copy', role: 'copy' },
       { label: `Search ${engine} for "${truncate(text)}"`, click: () => openInNewTab(buildSearchUrl(text, s.engine, s.customTemplate), true) },
       { type: 'separator' },
-      { label: 'Ask the AI assistant', click: () => broadcaster.toUi('context:action', { kind: 'ai-ask', text, tabId }) },
-      { label: 'Explain with AI', click: () => broadcaster.toUi('context:action', { kind: 'ai-explain', text, tabId }) },
-      { label: 'Translate with AI', click: () => broadcaster.toUi('context:action', { kind: 'ai-translate', text, tabId }) },
+      aiMenu(AI_ACTIONS.filter((a) => !a.page), text),
     );
   }
 
@@ -106,6 +110,7 @@ export function buildPageMenu(deps: ContextMenuDeps, tabId: string, wc: WebConte
       { type: 'separator' },
       { label: 'View page source', enabled: /^https?:/.test(url), click: () => openInNewTab(`view-source:${url}`, true) },
     );
+    if (/^(https?|file):/.test(url)) items.push({ type: 'separator' }, aiMenu(AI_ACTIONS.filter((a) => a.page), ''));
   }
   sep();
   items.push({

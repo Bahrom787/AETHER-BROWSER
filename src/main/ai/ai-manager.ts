@@ -12,6 +12,7 @@ import type { Broadcaster } from '../broadcaster';
 import type { SettingsManager } from '../managers/settings-manager';
 import { AiClient } from './client';
 
+const LAST_ONLINE_PREFIX = 'ai.lastOnline.';
 const KEY_PREFIX = 'ai.key.';
 
 export class AiManager {
@@ -31,6 +32,13 @@ export class AiManager {
       getKey: (id) => this.getKey(id),
       emit: (event) => this.deliver(event),
       emitStatus: (status) => this.broadcaster.toAll('ai:status', status),
+      lastOnline: {
+        get: (id) => {
+          const at = this.db.getJson<number>(LAST_ONLINE_PREFIX + id);
+          return typeof at === 'number' && Number.isFinite(at) ? at : undefined;
+        },
+        set: (id, at) => this.db.setJson(LAST_ONLINE_PREFIX + id, at),
+      },
     });
   }
 

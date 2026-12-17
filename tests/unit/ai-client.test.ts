@@ -174,6 +174,21 @@ describe('connection check', () => {
     const status = await setup({ baseUrl: 'http://ai.example.com/v1' }).client.check('lm');
     expect(status).toMatchObject({ state: 'error', code: 'bad-address' });
   });
+  it('remembers when the server last answered, across restarts and while it is down', async () => {
+    const saved = new Map<string, number>();
+    const store = { get: (id: string) => saved.get(id), set: (id: string, at: number) => saved.set(id, at) };
+    let provider = { ...newProviderConfig('lm', 'lmstudio', { baseUrl: base }) };
+    const make = () =>
+      new AiClient({ fetch: (u, i) => fetch(u, i), provider: () => provider, getKey: () => null, emit: () => undefined, emitStatus: () => undefined, lastOnline: store, now: () => 1_000 });
+    const first = await make().check('lm');
+    expect(first.lastOnlineAt).toBe(1_000);
+    expect(saved.get('lm')).toBe(1_000);
+    // A new client (after a restart) with the server gone still knows when it last worked.
+    provider = { ...provider, baseUrl: 'http://127.0.0.1:9/v1' };
+    const down = await make().check('lm');
+    expect(down.state).not.toBe('online');
+    expect(down.lastOnlineAt).toBe(1_000);
+  });
   it('finds servers on this computer only', async () => {
     const found = await setup().client.detectLocal(500);
     for (const server of found) expect(new URL(server.baseUrl).hostname).toBe('127.0.0.1');

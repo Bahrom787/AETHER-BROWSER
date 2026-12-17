@@ -6,7 +6,9 @@
  */
 import { Activity, Bot, Columns2, ExternalLink, History, Plus, Settings2, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { findAiAction } from '@shared/ai-actions';
 import { isInternalUrl } from '@shared/url';
+import type { ChatPrefill } from '@common/chat/ChatView';
 import { call } from '@common/api';
 import { useCore } from '@common/store';
 import { ChatView } from '@common/chat/ChatView';
@@ -18,7 +20,6 @@ import { useConnection } from '@common/chat/useConnection';
 import { useTargetTab } from '../hooks';
 import { useUi } from '../store';
 
-const PREFIX: Record<'ai-ask' | 'ai-explain' | 'ai-translate', string> = { 'ai-ask': '', 'ai-explain': 'Explain this:', 'ai-translate': 'Translate this into English:' };
 
 export function AiPanel() {
   const settings = useCore((s) => s.settings);
@@ -27,16 +28,22 @@ export function AiPanel() {
   const connection = useConnection();
   const chat = useChat();
   const [view, setView] = useState<'chat' | 'history' | 'monitor' | 'setup-new' | 'setup-edit'>('chat');
-  const [prefill, setPrefill] = useState<{ text: string; nonce: number } | null>(null);
+  const [prefill, setPrefill] = useState<ChatPrefill | null>(null);
 
   // Text sent here from the page context menu: prefill, never send automatically.
   useEffect(() => {
     if (!pending) return;
-    const prefix = PREFIX[pending.kind];
-    setPrefill({ text: prefix ? `${prefix}\n\n${pending.text}` : pending.text, nonce: Date.now() });
+    const action = findAiAction(pending.action);
+    if (action?.mode && chat.messages.length === 0) chat.setMode(action.mode);
+    setPrefill({
+      text: action?.prompt ?? '',
+      nonce: Date.now(),
+      attachTabId: action?.page ? pending.tabId : null,
+      selection: !action?.page && pending.text ? { text: pending.text, tabId: pending.tabId } : null,
+    });
     setView('chat');
     useUi.getState().set({ pendingAiText: null });
-  }, [pending]);
+  }, [pending]); // eslint-disable-line react-hooks/exhaustive-deps -- runs once per request
 
   if (!settings) return null;
   const { provider } = connection;

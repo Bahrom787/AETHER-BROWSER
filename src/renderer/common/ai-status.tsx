@@ -16,6 +16,18 @@ const COLORS: Record<AiConnectionStatus['state'], string> = {
 export function statusText(status: AiConnectionStatus | null, checking: boolean): string {
   if (checking && !status) return 'Checking the connection…';
   if (!status) return 'Not checked yet';
+  const text = baseStatusText(status);
+  return status.state !== 'online' && status.lastOnlineAt ? `${text} · last connected ${formatWhen(status.lastOnlineAt)}` : text;
+}
+
+/** "14:05" today, otherwise "17 Dec, 14:05". */
+export function formatWhen(at: number, now = Date.now()): string {
+  const d = new Date(at);
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return new Date(now).toDateString() === d.toDateString() ? time : `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${time}`;
+}
+
+function baseStatusText(status: AiConnectionStatus): string {
   switch (status.state) {
     case 'online':
       return `Connected · ${status.models.length} model${status.models.length === 1 ? '' : 's'}${status.latencyMs !== undefined ? ` · ${status.latencyMs} ms` : ''}`;

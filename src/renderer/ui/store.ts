@@ -3,6 +3,7 @@
  */
 import { create } from 'zustand';
 import type { AppNotice, DownloadInfo, PermissionPrompt } from '@shared/types';
+import type { ContextAction } from '@shared/ipc';
 import { call, on } from '@common/api';
 
 export type SidePanel = 'ai' | 'devmode' | 'downloads' | null;
@@ -24,7 +25,7 @@ interface UiState {
   prompts: PermissionPrompt[];
   downloads: DownloadInfo[];
   notices: AppNotice[];
-  pendingAiText: { kind: 'ai-ask' | 'ai-explain' | 'ai-translate'; text: string } | null;
+  pendingAiText: ContextAction | null;
   set: (patch: Partial<Omit<UiState, 'set'>>) => void;
   togglePanel: (panel: Exclude<SidePanel, null>) => void;
   notify: (kind: AppNotice['kind'], message: string) => void;
@@ -91,5 +92,5 @@ export function startUiSync(): void {
   on('ext:panelClosed', () => useUi.getState().set({ extensionsOpen: false }));
   on('notice', (notice) => useUi.getState().notify(notice.kind, notice.message));
   on('download:started', (d) => useUi.getState().notify('info', `Downloading ${d.filename}`));
-  on('context:action', (action) => useUi.getState().set({ sidePanel: 'ai', pendingAiText: { kind: action.kind, text: action.text } }));
+  on('context:action', (action) => useUi.getState().set({ sidePanel: 'ai', pendingAiText: action }));
 }

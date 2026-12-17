@@ -35,6 +35,8 @@ export interface AiClientDeps {
   getKey: (providerId: string) => string | null;
   emit: (event: AiStreamEvent) => void;
   emitStatus: (status: AiConnectionStatus) => void;
+  /** Remembered time of the last successful check, kept across restarts. */
+  lastOnline?: { get: (providerId: string) => number | undefined; set: (providerId: string, at: number) => void };
   now?: () => number;
 }
 
@@ -165,6 +167,13 @@ export class AiClient {
   }
 
   private setStatus(status: AiConnectionStatus): AiConnectionStatus {
+    if (status.state === 'online' || status.state === 'no-models') {
+      status.lastOnlineAt = status.checkedAt;
+      this.deps.lastOnline?.set(status.providerId, status.checkedAt);
+    } else {
+      const last = this.statuses.get(status.providerId)?.lastOnlineAt ?? this.deps.lastOnline?.get(status.providerId);
+      if (last) status.lastOnlineAt = last;
+    }
     this.statuses.set(status.providerId, status);
     this.deps.emitStatus(status);
     if (status.providerId === this.watched) this.scheduleWatch(status);

@@ -51,6 +51,13 @@ All notable changes to Aether Browser are listed here. The format follows
   - an AI performance view: active and waiting requests, server latency, average time to
     first token and speed, errors, and the last requests. It does not show GPU or memory use,
     which the server API does not report.
+  - "AETHER Intelligence" in the page menu: explain, explain code, summarize or translate
+    (Russian, English, Uzbek) the selection, and explain, summarize, list key ideas, make study
+    notes or analyze documentation for the whole page. The prompt and the selection or page are
+    put in the assistant with the usual preview; nothing is sent until you press Send. On
+    `aether://ai` several tabs can be attached to one message to compare them;
+  - each connection shows when it last worked, also after a restart, and when it is down the
+    assistant offers your other connections (paid services marked) without switching by itself.
 - The side panel can be resized by dragging its edge or with the arrow keys; double-click
   resets it.
 

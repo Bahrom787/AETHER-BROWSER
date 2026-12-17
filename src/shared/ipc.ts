@@ -2,6 +2,7 @@
  * The IPC contract. Every channel has a single typed signature shared by the main process
  * handlers and the renderer-side client. Preload scripts only forward channels listed here.
  */
+import type { AiActionId } from './ai-actions';
 import type { AiConnectionStatus, AiDetectedServer, AiErrorCode, AiMetrics, AiRequestStats } from './ai';
 import type { Chat, ChatFolder, ChatSave, ChatSummary } from './ai-chat';
 import type { CommandId } from './commands';
@@ -69,10 +70,8 @@ export interface ScreenshotResult {
   dataUrl: string;
 }
 
-export type ContextAction =
-  | { kind: 'ai-ask'; text: string; tabId: TabId | null }
-  | { kind: 'ai-translate'; text: string; tabId: TabId | null }
-  | { kind: 'ai-explain'; text: string; tabId: TabId | null };
+/** A page context menu request for the assistant; `text` is the selection ('' for page actions). */
+export type ContextAction = { kind: 'ai'; action: AiActionId; text: string; tabId: TabId | null };
 
 /** Request/response channels: name -> (args) => result. */
 export interface InvokeMap {
