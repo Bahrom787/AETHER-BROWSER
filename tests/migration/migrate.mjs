@@ -48,16 +48,25 @@ async function start(root, profile) {
   let settingsPage = null;
   // Some channels are for the window, some for the settings page only.
   const call = async (channel, ...args) => {
-    try {
-      return await on(ui, channel, args);
-    } catch (first) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await on(ui, channel, args);
+      } catch (first) {
+        if (String(first).includes('Blocked IPC call')) break;
+        // The window redraws itself after some changes; reading again a moment later is fine, writing twice is not.
+        if (attempt === 5 || !/context was destroyed|navigation/i.test(String(first)) || !/:(get|list|query|cookies)$/.test(channel)) throw first;
+        await wait(500);
+        await ui.waitForLoadState('domcontentloaded');
+      }
+    }
+    {
       if (!settingsPage || settingsPage.isClosed()) {
         await on(ui, 'tab:create', [{ url: 'aether://settings/', activate: true }]);
         for (let i = 0; i < 75 && !settingsPage; i++) {
           settingsPage = app.windows().find((p) => p.url().startsWith('aether://settings/')) ?? null;
           if (!settingsPage) await wait(200);
         }
-        if (!settingsPage) throw first;
+        if (!settingsPage) throw new Error(`${channel}: the settings page did not open`);
         await settingsPage.waitForLoadState('domcontentloaded');
         settingsPage.once('close', () => (settingsPage = null));
       }
@@ -112,7 +121,10 @@ try {
   await visit(old, '/login');
   await visit(old, '/reading');
   await visit(old, '/reading');
-  await wait(1500); // the session is written with a delay
+  // Chromium writes cookies to the disk about every 30 seconds. The check is about moving a profile, not about
+  // closing the browser within seconds of a sign-in, so the write is asked for now.
+  await old.app.evaluate(({ webContents }) => Promise.all(webContents.getAllWebContents().map((c) => c.session.cookies.flushStore())));
+  await wait(1500); // the open tabs are written with a delay
   const was = { settings: await old.call('settings:get'), bookmarks: bare(await old.call('bookmarks:list')), history: await old.call('history:query', '', 100, 0), permissions: await old.call('permissions:list'), state: await old.call('state:get') };
   assert.ok(was.history.length >= 2 && was.bookmarks.length >= 3 && was.permissions.length === 1);
   await old.close();
