@@ -131,6 +131,9 @@ try {
   const was = { settings: await old.call('settings:get'), bookmarks: bare(await old.call('bookmarks:list')), history: await old.call('history:query', '', 100, 0), permissions: await old.call('permissions:list'), state: await old.call('state:get') };
   assert.ok(was.history.length >= 2 && was.bookmarks.length >= 3 && was.permissions.length === 1);
   const systemKey = () => (existsSync(join(PROFILE, 'Local State')) ? JSON.parse(readFileSync(join(PROFILE, 'Local State'), 'utf8')).os_crypt?.encrypted_key ?? null : null);
+  // Chromium writes that file some seconds after the first start. feature/global-update crashes while closing on
+  // Windows and loses what is not written yet, so the check waits as a person's normal session would.
+  if (encrypted && process.platform === 'win32') for (let i = 0; i < 80 && !systemKey(); i++) await wait(500);
   const atWork = systemKey();
   console.log(`  ${await old.close()}`);
   const before = database(PROFILE);
@@ -208,10 +211,10 @@ try {
   await dark.app.evaluate(({ dialog }, path) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: path }); }, FILE);
   assert.equal(await dark.call('backup:export', parts), true);
   assert.ok(!readFileSync(FILE, 'utf8').includes('sk-migration-test'), 'no key in the backup');
-  await dark.close();
+  console.log(`  PROJECT-DARK ${await dark.close()}`);
   dark = await start(NEW, PROFILE);
   assert.equal((await dark.call('state:get')).profiles.length, state.profiles.length);
-  await dark.close();
+  console.log(`  PROJECT-DARK ${await dark.close()}`);
   ok('a second start changes nothing');
   const FRESH = join(work, 'fresh');
   const fresh = await start(NEW, FRESH);
@@ -228,7 +231,7 @@ try {
   assert.ok(again.ai.providers.some((p) => p.baseUrl === `${ORIGIN}/v1`));
   ok('bookmarks, theme, shortcut and connection are back');
   console.log(`  history in the backup file: ${(await fresh.call('history:query', '', 100, 0)).some((h) => h.url.endsWith('/reading')) ? 'yes' : 'no'}; sign-ins and passwords: no`);
-  await fresh.close();
+  console.log(`  PROJECT-DARK ${await fresh.close()}`);
 
   say('Going back: the copied folder in place of the profile, old Aether Browser again');
   removeProfile(PROFILE);
@@ -242,7 +245,7 @@ try {
     await back.call('ai:listModels', 'p-local');
     assert.ok(keysSeen.includes('Bearer sk-migration-test'));
   }
-  await back.close();
+  console.log(`  old app ${await back.close()}`);
   ok('bookmarks, settings, sign-in and key work as before');
   assert.ok(existsSync(COPY));
   console.log('\nMigration, backup and restore: all passed.');
