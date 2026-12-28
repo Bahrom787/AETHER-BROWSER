@@ -76,9 +76,12 @@ async function start(root, profile) {
   const close = async () => {
     const gone = new Promise((done) => child.once('exit', done));
     await on(ui, 'window:close', []).catch(() => undefined);
-    await Promise.race([gone, wait(8000).then(() => app.close().catch(() => undefined))]);
-    await Promise.race([gone, wait(8000).then(() => child.kill())]);
+    const began = Date.now();
+    let how = 'by itself';
+    await Promise.race([gone, wait(8000).then(() => ((how = 'asked twice'), app.close().catch(() => undefined)))]);
+    await Promise.race([gone, wait(8000).then(() => ((how = 'KILLED'), child.kill()))]);
     await wait(500); // helper processes let go of the profile a moment later
+    return `closed ${how} in ${Date.now() - began} ms, exit code ${child.exitCode}`;
   };
   return { app, ui, call, close };
 }
@@ -127,8 +130,13 @@ try {
   await wait(1500); // the open tabs are written with a delay
   const was = { settings: await old.call('settings:get'), bookmarks: bare(await old.call('bookmarks:list')), history: await old.call('history:query', '', 100, 0), permissions: await old.call('permissions:list'), state: await old.call('state:get') };
   assert.ok(was.history.length >= 2 && was.bookmarks.length >= 3 && was.permissions.length === 1);
-  await old.close();
+  const systemKey = () => (existsSync(join(PROFILE, 'Local State')) ? JSON.parse(readFileSync(join(PROFILE, 'Local State'), 'utf8')).os_crypt?.encrypted_key ?? null : null);
+  const atWork = systemKey();
+  console.log(`  ${await old.close()}`);
   const before = database(PROFILE);
+  // On Windows a saved model key is encrypted with a key of its own, kept in "Local State" of the profile.
+  const atRest = systemKey();
+  if (encrypted && process.platform === 'win32') console.log(`  encryption key of the profile: ${atWork ? 'on the disk' : 'NOT on the disk'} while open, ${atRest ? 'on the disk' : 'NOT on the disk'} after closing`);
   console.log(`  schema ${before.version}, bookmarks ${before.bookmarks.length}, history ${before.history.length}, theme ${themes.appearance.themeId} -> ${was.settings.appearance.themeId}, key storage ${encrypted ? 'available' : 'NOT available'}`);
 
   say('The copy of the profile folder a person makes first');
@@ -162,7 +170,22 @@ try {
   assert.equal(await page.evaluate(() => localStorage.getItem('draft')), 'черновик');
   ok('sign-in cookie and data of the site');
   if (encrypted) {
-    assert.equal(await dark.call('ai:hasKey', 'p-local'), true);
+    const opens = await dark.call('ai:hasKey', 'p-local');
+    if (!opens) {
+      // Says whose fault it is: the same folder opened by the old app, and the encryption key now and before.
+      const raw = new DatabaseSync(join(PROFILE, 'aether.db'), { readOnly: true });
+      console.log(`  stored records: ${raw.prepare("SELECT key, length(value) AS size, substr(value, 1, 8) AS start FROM kv WHERE key LIKE 'ai.key.%'").all().map((r) => `${r.key} (${r.size}, ${r.start})`).join(', ') || 'none'}`);
+      raw.close();
+      console.log(`  encryption key of the profile: ${systemKey() === atRest ? 'the same as after the old app' : 'DIFFERENT from the one after the old app'}`);
+      const control = join(work, 'control');
+      cpSync(COPY, control, { recursive: true });
+      const same = await start(OLD, control);
+      keysSeen.length = 0;
+      await same.call('ai:listModels', 'p-local').catch((error) => console.log(`  old app: ${error}`));
+      console.log(`  the old app itself on the copy: ${keysSeen.includes('Bearer sk-migration-test') ? 'opens the key' : 'does NOT open the key either'}`);
+      await same.close();
+    }
+    assert.equal(opens, true, 'the saved model key opens in PROJECT-DARK');
     keysSeen.length = 0;
     await dark.call('ai:listModels', 'p-local');
     assert.ok(keysSeen.includes('Bearer sk-migration-test'), 'the key opens and goes to its own server');
