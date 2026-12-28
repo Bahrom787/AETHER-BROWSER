@@ -41,7 +41,16 @@ const ORIGIN = `http://127.0.0.1:${site.address().port}`;
 async function start(root, profile) {
   const app = await _electron.launch({ executablePath: createRequire(join(root, 'package.json'))('electron'), args: [root, `--user-data-dir=${profile}`], cwd: root, env: { ...process.env, AETHER_E2E: '1' } });
   const child = app.process();
-  const ui = await app.firstWindow();
+  // The browser's own window by its address: a tab can show up before it, and tabs may not call everything.
+  const isUi = (page) => page.url().startsWith('file:') && page.url().includes('/renderer/index.html');
+  const first = await app.firstWindow();
+  let ui = null;
+  for (let i = 0; i < 75 && !ui; i++) {
+    ui = app.windows().find(isUi) ?? null;
+    if (!ui) await wait(200);
+  }
+  if (!ui) throw new Error(`the browser window did not open: ${app.windows().map((p) => p.url()).join(', ')}`);
+  if (first !== ui) console.log(`  (a tab was ready before the window: ${first.url()})`);
   await ui.waitForLoadState('domcontentloaded');
   await ui.waitForFunction(() => globalThis.aether !== undefined);
   const on = (page, channel, args) => page.evaluate(([c, a]) => globalThis.aether.invoke(c, ...a), [channel, args]);
@@ -70,7 +79,7 @@ async function start(root, profile) {
         await settingsPage.waitForLoadState('domcontentloaded');
         settingsPage.once('close', () => (settingsPage = null));
       }
-      return on(settingsPage, channel, args);
+      return on(settingsPage, channel, args).catch((error) => { throw new Error(`${channel} from ${settingsPage?.url()}, window ${ui.url()}: ${error}`); });
     }
   };
   const close = async () => {
