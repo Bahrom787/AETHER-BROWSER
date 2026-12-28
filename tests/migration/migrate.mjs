@@ -52,7 +52,7 @@ async function start(root, profile) {
       try {
         return await on(ui, channel, args);
       } catch (first) {
-        if (String(first).includes('Blocked IPC call')) break;
+        if (/Blocked IPC call|Channel not allowed/.test(String(first))) break;
         // The window redraws itself after some changes; reading again a moment later is fine, writing twice is not.
         if (attempt === 5 || !/context was destroyed|navigation/i.test(String(first)) || !/:(get|list|query|cookies)$/.test(channel)) throw first;
         await wait(500);
