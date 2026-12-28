@@ -1,0 +1,57 @@
+# Checks on real builds that a profile of this repository's Aether Browser opens in PROJECT-DARK,
+# and that backup, restore and going back work. Nothing is packaged, published or uploaded.
+name: Profile migration
+
+on:
+  pull_request:
+    paths:
+      - tests/migration/**
+      - .github/workflows/migration.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    name: ${{ matrix.from }} on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows is the owner's system; its key storage works in CI too.
+        os: [windows-latest, ubuntu-latest]
+        # 0.1.0 from main, and the last stage of development kept in feature/global-update.
+        from: [main, feature/global-update]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: check
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ matrix.from }}
+          path: old
+      - uses: actions/checkout@v5
+        with:
+          repository: Bahrom787/PROJECT-DARK
+          ref: main
+          path: dark
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Build both
+        run: |
+          (cd old && npm ci && npx electron-vite build) &
+          (cd dark && npm ci && npx electron-vite build)
+          wait $!
+      - name: Let Chromium's sandbox work on Ubuntu
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Move the profile
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a -s "-screen 0 1440x900x24"' || '' }} node check/tests/migration/migrate.mjs old dark
