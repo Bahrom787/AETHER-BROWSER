@@ -53,6 +53,8 @@ export function realKeyPress(app: ElectronApplication, keys: string): boolean {
   const window = found.stdout?.trim().split('\n').filter(Boolean).pop();
   if (found.error || !window) return false;
   spawnSync('xdotool', ['windowfocus', '--sync', window], { timeout: 5000 });
-  const sent = spawnSync('xdotool', ['key', '--window', window, '--clearmodifiers', keys], { timeout: 5000 });
+  // To the focused window, as a keyboard does. With --window the X server marks the press as synthetic, and it was
+  // sometimes lost.
+  const sent = spawnSync('xdotool', ['key', '--clearmodifiers', keys], { timeout: 5000 });
   return !sent.error && sent.status === 0;
 }
