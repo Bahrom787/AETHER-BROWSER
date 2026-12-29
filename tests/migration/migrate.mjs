@@ -14,13 +14,13 @@ import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { start, visit, wait } from './app.mjs';
 
 const [OLD, NEW] = process.argv.slice(2).map((p) => resolve(p));
 const fromNew = createRequire(join(NEW, 'package.json'));
-const { _electron } = fromNew('@playwright/test');
+const playwright = fromNew('@playwright/test');
 const work = mkdtempSync(join(tmpdir(), 'aether-migration-'));
 const PROFILE = join(work, 'Aether Browser');
-const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const say = (text) => console.log(`\n=== ${text}`);
 const ok = (text) => console.log(`  + ${text}`);
 
@@ -38,71 +38,6 @@ const site = createServer((request, response) => {
 await new Promise((done) => site.listen(0, '127.0.0.1', done));
 const ORIGIN = `http://127.0.0.1:${site.address().port}`;
 
-async function start(root, profile) {
-  const app = await _electron.launch({ executablePath: createRequire(join(root, 'package.json'))('electron'), args: [root, `--user-data-dir=${profile}`], cwd: root, env: { ...process.env, AETHER_E2E: '1' } });
-  const child = app.process();
-  // The browser's own window by its address: a tab can show up before it, and tabs may not call everything.
-  const isUi = (page) => page.url().startsWith('file:') && page.url().includes('/renderer/index.html');
-  const first = await app.firstWindow();
-  let ui = null;
-  for (let i = 0; i < 75 && !ui; i++) {
-    ui = app.windows().find(isUi) ?? null;
-    if (!ui) await wait(200);
-  }
-  if (!ui) throw new Error(`the browser window did not open: ${app.windows().map((p) => p.url()).join(', ')}`);
-  if (first !== ui) console.log(`  (a tab was ready before the window: ${first.url()})`);
-  await ui.waitForLoadState('domcontentloaded');
-  await ui.waitForFunction(() => globalThis.aether !== undefined);
-  const on = (page, channel, args) => page.evaluate(([c, a]) => globalThis.aether.invoke(c, ...a), [channel, args]);
-  let settingsPage = null;
-  // Some channels are for the window, some for the settings page only.
-  const call = async (channel, ...args) => {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await on(ui, channel, args);
-      } catch (first) {
-        if (/Blocked IPC call|Channel not allowed/.test(String(first))) break;
-        // The window redraws itself after some changes; reading again a moment later is fine, writing twice is not.
-        if (attempt === 5 || !/context was destroyed|navigation/i.test(String(first)) || !/:(get|list|query|cookies)$/.test(channel)) throw first;
-        await wait(500);
-        await ui.waitForLoadState('domcontentloaded');
-      }
-    }
-    {
-      if (!settingsPage || settingsPage.isClosed()) {
-        await on(ui, 'tab:create', [{ url: 'aether://settings/', activate: true }]);
-        for (let i = 0; i < 75 && !settingsPage; i++) {
-          settingsPage = app.windows().find((p) => p.url().startsWith('aether://settings/')) ?? null;
-          if (!settingsPage) await wait(200);
-        }
-        if (!settingsPage) throw new Error(`${channel}: the settings page did not open`);
-        await settingsPage.waitForLoadState('domcontentloaded');
-        settingsPage.once('close', () => (settingsPage = null));
-      }
-      return on(settingsPage, channel, args).catch((error) => { throw new Error(`${channel} from ${settingsPage?.url()}, window ${ui.url()}: ${error}`); });
-    }
-  };
-  const close = async () => {
-    const gone = new Promise((done) => child.once('exit', done));
-    await on(ui, 'window:close', []).catch(() => undefined);
-    const began = Date.now();
-    let how = 'by itself';
-    await Promise.race([gone, wait(8000).then(() => ((how = 'asked twice'), app.close().catch(() => undefined)))]);
-    await Promise.race([gone, wait(8000).then(() => ((how = 'KILLED'), child.kill()))]);
-    await wait(500); // helper processes let go of the profile a moment later
-    return `closed ${how} in ${Date.now() - began} ms, exit code ${child.exitCode}`;
-  };
-  return { app, ui, call, close };
-}
-async function visit(browser, path, options = {}) {
-  await browser.call('tab:create', { url: `${ORIGIN}${path}`, activate: true, ...options });
-  for (let i = 0; i < 75; i++) {
-    const page = browser.app.windows().find((p) => p.url() === `${ORIGIN}${path}`);
-    if (page && (await page.title().catch(() => '')) === `Page ${path}`) return page;
-    await wait(200);
-  }
-  throw new Error(`${path} did not open`);
-}
 const database = (profile, name = 'aether.db') => {
   const db = new DatabaseSync(join(profile, name), { readOnly: true });
   const rows = (sql) => db.prepare(sql).all().map((r) => ({ ...r }));
@@ -115,7 +50,7 @@ const removeProfile = (profile) => rmSync(profile, { recursive: true, force: tru
 
 try {
   say('Old Aether Browser makes a profile');
-  const old = await start(OLD, PROFILE);
+  const old = await start(playwright, OLD, PROFILE);
   const folder = await old.call('bookmarks:add', { parentId: 'bar', title: 'Учёба', url: null, type: 'folder' });
   await old.call('bookmarks:add', { parentId: folder, title: 'IELTS 7.0', url: `${ORIGIN}/ielts`, type: 'bookmark' });
   await old.call('bookmarks:add', { parentId: 'bar', title: "It's a \"quoted\" page", url: `${ORIGIN}/quoted`, type: 'bookmark' });
@@ -130,9 +65,9 @@ try {
   const work_ = await old.call('profile:create', 'Работа', '#34d399');
   const space = await old.call('workspace:create', { name: 'Проекты', icon: 'code', color: '#34d399', profileId: work_ });
   await old.call('permissions:set', ORIGIN, 'notifications', 'deny');
-  await visit(old, '/login');
-  await visit(old, '/reading');
-  await visit(old, '/reading');
+  await visit(old, ORIGIN, '/login');
+  await visit(old, ORIGIN, '/reading');
+  await visit(old, ORIGIN, '/reading');
   // Chromium writes cookies to the disk about every 30 seconds. The check is about moving a profile, not about
   // closing the browser within seconds of a sign-in, so the write is asked for now.
   await old.app.evaluate(({ webContents }) => Promise.all(webContents.getAllWebContents().map((c) => c.session.cookies.flushStore())));
@@ -157,7 +92,7 @@ try {
   ok('copied with the browser closed');
 
   say('PROJECT-DARK opens the same folder');
-  let dark = await start(NEW, PROFILE);
+  let dark = await start(playwright, NEW, PROFILE);
   assert.deepEqual(bare(await dark.call('bookmarks:list')).filter((b) => was.bookmarks.some((o) => o.id === b.id)), was.bookmarks);
   ok(`bookmarks and folders: ${was.bookmarks.length} of ${was.bookmarks.length}, order kept`);
   const history = await dark.call('history:query', '', 100, 0);
@@ -178,7 +113,7 @@ try {
   assert.deepEqual((await dark.call('permissions:list')).map(({ origin, permission, decision }) => ({ origin, permission, decision })), [{ origin: ORIGIN, permission: 'notifications', decision: 'deny' }]);
   ok('site permission');
   assert.ok((await dark.call('site:cookies', 'default', ORIGIN)).some((c) => c.name === 'session'));
-  const page = await visit(dark, '/later');
+  const page = await visit(dark, ORIGIN, '/later');
   assert.equal(await page.evaluate(() => localStorage.getItem('draft')), 'черновик');
   ok('sign-in cookie and data of the site');
   if (encrypted) {
@@ -191,7 +126,7 @@ try {
       console.log(`  encryption key of the profile: ${systemKey() === atRest ? 'the same as after the old app' : 'DIFFERENT from the one after the old app'}`);
       const control = join(work, 'control');
       cpSync(COPY, control, { recursive: true });
-      const same = await start(OLD, control);
+      const same = await start(playwright, OLD, control);
       keysSeen.length = 0;
       await same.call('ai:listModels', 'p-local').catch((error) => console.log(`  old app: ${error}`));
       console.log(`  the old app itself on the copy: ${keysSeen.includes('Bearer sk-migration-test') ? 'opens the key' : 'does NOT open the key either'}`);
@@ -221,12 +156,12 @@ try {
   assert.equal(await dark.call('backup:export', parts), true);
   assert.ok(!readFileSync(FILE, 'utf8').includes('sk-migration-test'), 'no key in the backup');
   console.log(`  PROJECT-DARK ${await dark.close()}`);
-  dark = await start(NEW, PROFILE);
+  dark = await start(playwright, NEW, PROFILE);
   assert.equal((await dark.call('state:get')).profiles.length, state.profiles.length);
   console.log(`  PROJECT-DARK ${await dark.close()}`);
   ok('a second start changes nothing');
   const FRESH = join(work, 'fresh');
-  const fresh = await start(NEW, FRESH);
+  const fresh = await start(playwright, NEW, FRESH);
   await fresh.app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, FILE);
   const preview = await fresh.call('backup:open');
   assert.ok(preview?.id, 'a preview comes first');
@@ -245,7 +180,7 @@ try {
   say('Going back: the copied folder in place of the profile, old Aether Browser again');
   removeProfile(PROFILE);
   cpSync(COPY, PROFILE, { recursive: true });
-  const back = await start(OLD, PROFILE);
+  const back = await start(playwright, OLD, PROFILE);
   assert.deepEqual(bare(await back.call('bookmarks:list')), was.bookmarks);
   assert.equal((await back.call('settings:get')).appearance.themeId, was.settings.appearance.themeId);
   assert.ok((await back.call('site:cookies', 'default', ORIGIN)).some((c) => c.name === 'session'));
