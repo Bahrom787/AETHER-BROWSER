@@ -113,6 +113,8 @@ export class AetherController {
   readonly extensionPanel: ExtensionPanel;
   readonly ai: AiManager;
   readonly tools: PageTools;
+  /** Counts views:overlay calls, so an open that finishes after a close is dropped. */
+  private overlayRequest = 0;
   window: BrowserWindow | null = null;
   private stateTimer: NodeJS.Timeout | null = null;
   private saveTimer: NodeJS.Timeout | null = null;
@@ -758,6 +760,8 @@ export class AetherController {
       this.extensionPanel.raise();
     });
     router.handle('views:overlay', async (_s, open) => {
+      // Opening awaits a screenshot; a close that arrives meanwhile must win, or the page stays hidden.
+      const request = ++this.overlayRequest;
       let image: string | null = null;
       if (bool(open)) {
         const id = this.targetTab();
@@ -766,6 +770,7 @@ export class AetherController {
           const shot = await wc.capturePage().catch(() => null);
           if (shot && !shot.isEmpty()) image = shot.toDataURL();
         }
+        if (request !== this.overlayRequest) return null;
       }
       this.tabs.setOverlay(open);
       this.extensionPanel.setCovered(open);
