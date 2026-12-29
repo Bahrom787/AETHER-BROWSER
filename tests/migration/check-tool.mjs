@@ -26,10 +26,11 @@ assert.ok(!existsSync(PROFILE) && !existsSync(WORK), 'starts on a clean computer
 const say = (text) => console.warn(`\n=== ${text}`);
 const ok = (text) => console.warn(`  + ${text}`);
 
+// Not cached: a restored tab may otherwise come from the disk and never show the site its cookie.
 let cookies = [];
 const site = createServer((request, response) => {
   cookies.push(`${request.url} ${request.headers.cookie ?? '-'}`);
-  response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', ...(request.url === '/login' ? { 'set-cookie': 'session=signed-in; Max-Age=31536000; Path=/' } : {}) });
+  response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...(request.url === '/login' ? { 'set-cookie': 'session=signed-in; Max-Age=31536000; Path=/' } : {}) });
   response.end(`<title>Page ${request.url}</title><h1>${request.url}</h1>`);
 });
 await new Promise((done) => site.listen(0, '127.0.0.1', done));
