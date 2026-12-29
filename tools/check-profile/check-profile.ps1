@@ -161,11 +161,11 @@ function Invoke-Restore {
 }
 
 function Find-Portable {
-  $sums = Join-Path $PSScriptRoot 'SHA256SUMS.txt'
-  if (-not (Test-Path -LiteralPath $sums)) { Fail 'Рядом нет файла SHA256SUMS.txt. Распакуйте архив целиком и запустите check-profile.cmd из распакованной папки.' }
-  $known = @(Get-Content -LiteralPath $sums | ForEach-Object { ($_ -split '\s+')[0].ToUpperInvariant() })
   $folders = @($PSScriptRoot)
   try { $folders += (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path } catch { $folders += (Join-Path $env:USERPROFILE 'Downloads') }
+  $sums = @($folders | ForEach-Object { Join-Path $_ 'SHA256SUMS.txt' } | Where-Object { Test-Path -LiteralPath $_ })
+  if (-not $sums.Count) { Fail 'Нет файла SHA256SUMS.txt. Скачайте его из черновика релиза в эту папку и запустите проверку снова.' }
+  $known = @(Get-Content -LiteralPath $sums[0] | ForEach-Object { ($_ -split '\s+')[0].ToUpperInvariant() })
   $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
   $found = @(foreach ($folder in $folders) { if ($folder -and (Test-Path -LiteralPath $folder)) { Get-ChildItem -LiteralPath $folder -File -Filter "Aether-Browser-*-portable-$arch*.exe" } })
   if (-not $found.Count) { Fail "Не нашёл портативный Aether. Скачайте из черновика релиза файл, имя которого кончается на portable-$arch.exe, в «Загрузки» или в эту папку и запустите проверку снова." }
