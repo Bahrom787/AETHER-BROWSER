@@ -1,5 +1,8 @@
 # Aether Browser
 
+> **Это предыдущая версия.** Актуальный браузер — [PROJECT-DARK](https://github.com/Bahrom787/PROJECT-DARK).
+> Как перенести данные и план архивации — [docs/ARCHIVE_PLAN.md](docs/ARCHIVE_PLAN.md).
+
 A desktop browser for Windows and macOS built on Electron and Chromium, with a Liquid Glass
 interface you can reshape: themes, tab layouts, interface modes, a Bento start page, split view,
 workspaces, a command palette, developer tools and an AI sidebar that works with your own keys.
